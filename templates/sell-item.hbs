@@ -3,6 +3,7 @@
     <img src="{{item.img}}" alt="">
     <div class="ngt-subject-text">
       <span class="ngt-name">{{item.name}}</span>
+      {{#if basis}}<span class="ngt-meta">{{basis}}</span>{{/if}}
       {{#if item.stack}}<span class="ngt-meta">{{item.stack}}</span>{{/if}}
       {{#if contents}}<span class="ngt-meta">{{contents}}</span>{{/if}}
     </div>
@@ -34,5 +35,6 @@
       {{/if}}
     </label>
     {{/each}}
+    {{#if priceHint}}<p class="hint">{{priceHint}}</p>{{/if}}
   </fieldset>
 </div>

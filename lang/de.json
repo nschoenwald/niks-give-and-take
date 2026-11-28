@@ -37,7 +37,11 @@
       "SalePrice": "Preis",
       "HalfPrice": "Halber Preis",
       "FullPrice": "Voller Preis",
-      "CustomPrice": "Eigener Preis"
+      "CustomPrice": "Eigener Preis",
+      "ListedBundle": "Listenpreis: {price} für {count}",
+      "ListedEach": "Listenpreis: {price} pro Stück",
+      "ListedAssumed": "Listenpreis: {price}, gilt als Stückpreis (Bündelgröße unbekannt)",
+      "CustomPriceLimit": "Ein eigener Preis über dem vollen Preis muss vom SL genehmigt werden."
     },
     "Offer": {
       "Title": {
@@ -51,9 +55,11 @@
         "Take": "{user} möchte, dass {target} {what} von {source} nimmt.",
         "Buy": "{user} möchte, dass {target} {what} von {source} für {price} kauft.",
         "BuyNoSeller": "{user} möchte, dass {target} {what} für {price} kauft.",
-        "Sell": "{user} möchte, dass {source} {what} für {price} verkauft."
+        "Sell": "{user} möchte, dass {source} {what} für {price} verkauft.",
+        "SellAbove": "{user} möchte, dass {source} {what} für {price} verkauft, mehr als den vollen Preis von {full}."
       },
-      "Hint": "Schließt sich nach einer Minute ohne Antwort von selbst.",
+      "Countdown": "Schließt sich ohne Antwort in {seconds} s von selbst.",
+      "Details": "Beschreibung des Gegenstands",
       "Accept": "Annehmen",
       "Decline": "Ablehnen",
       "Seller": "{target} möchte {what} von {source} für {price} kaufen."
@@ -95,7 +101,7 @@
       "NoQueryPermission": "Deine Benutzerrolle darf keine Anfragen an den SL senden. Der SL kann die Berechtigung „Benutzer abfragen“ ändern.",
       "NoTargets": "Es gibt niemanden, an den du übergeben kannst.",
       "PickTarget": "Wähle aus, wer es bekommt.",
-      "Failed": "Die Übergabe ist fehlgeschlagen. Details stehen in der Konsole (F12).",
+      "Failed": "Die Übergabe ist fehlgeschlagen, es wurde nichts verändert. Details stehen in der Konsole (F12).",
       "NoBuyers": "Keiner deiner Charaktere kann das kaufen.",
       "PickBuyer": "Wähle, wer es kauft.",
       "NoPrice": "Dieser Gegenstand hat keinen Preis und kann nicht gekauft werden.",
@@ -104,7 +110,9 @@
       "BuyingDisabled": "Der SL hat das Kaufen von hier ausgeschaltet.",
       "Unidentified": "Nicht identifizierte Gegenstände können nicht gekauft werden.",
       "SellingDisabled": "Du kannst keine Gegenstände dieses Charakters verkaufen.",
-      "PackLocked": "Das Kompendium „{name}“ ist gesperrt. Der SL muss es zuerst entsperren."
+      "PackLocked": "Das Kompendium „{name}“ ist gesperrt. Der SL muss es zuerst entsperren.",
+      "PriceNeedsGM": "Ein Preis über dem vollen Preis ({price}) muss von einem SL genehmigt werden, der online ist.",
+      "PriceChanged": "Der Preis hat sich inzwischen geändert. Bitte versuche es noch einmal."
     },
     "Settings": {
       "ApprovalMode": {
@@ -156,7 +164,7 @@
       },
       "TokenDrop": {
         "Name": "Geben durch Ablegen auf ein Token",
-        "Hint": "Wenn du einen deiner Gegenstände auf das Token eines anderen Charakters ziehst, öffnet sich der Dialog zum Geben."
+        "Hint": "Wenn du einen deiner Gegenstände auf das Token eines anderen Charakters ziehst, öffnet sich der Dialog zum Geben. Der SL kann außerdem Gegenstände aus der Gegenstands-Seitenleiste oder einem Kompendium auf ein beliebiges Token ziehen, um eine Kopie zu vergeben."
       },
       "Buying": {
         "Name": "Kaufen",
@@ -169,7 +177,7 @@
       },
       "AllowSelling": {
         "Name": "Verkaufen",
-        "Hint": "Spieler können über „Verkaufen…“ im Menü eines Gegenstands Gegenstände ihrer Charaktere verkaufen, und von Gruppen, zu denen sie gehören, wenn das Nehmen von der Gruppe erlaubt ist. Der Gegenstand kommt in das Welt-Kompendium „Verkaufte Gegenstände“ (ein Ordner pro Verkäufer) und der Verkäufer bekommt das Geld: standardmäßig den halben Preis, den vollen Preis für Edelsteine, Kunstgegenstände, Handelswaren und Schätze, oder einen eigenen Preis. Ist kein SL online, können Spieler von Charakteren und Gruppen verkaufen, die ihnen gehören; die Kopie wird dann nur behalten, wenn Spieler Besitzerrechte am Kompendium haben."
+        "Hint": "Spieler können über „Verkaufen…“ im Menü eines Gegenstands Gegenstände ihrer Charaktere verkaufen, und von Gruppen, zu denen sie gehören, wenn das Nehmen von der Gruppe erlaubt ist. Der Gegenstand kommt in das Welt-Kompendium „Verkaufte Gegenstände“ (ein Ordner pro Verkäufer) und der Verkäufer bekommt das Geld: standardmäßig den halben Preis, den vollen Preis für Edelsteine, Kunstgegenstände, Handelswaren und Schätze, oder einen eigenen Preis. Ist kein SL online, können Spieler von Charakteren und Gruppen verkaufen, die ihnen gehören; die Kopie wird dann nur behalten, wenn Spieler Besitzerrechte am Kompendium haben. Wer einen Gegenstand einer Gruppe verkauft, die ihm nicht gehört, braucht für einen eigenen Preis über dem vollen Preis die Genehmigung des SL."
       }
     },
     "Undo": {

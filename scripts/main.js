@@ -6,10 +6,12 @@ import { MODULE_ID, QUERY, TEMPLATE_PATH } from "./constants.js";
 import { openBuyDialog, openCurrencyDialog, openItemDialog, openSellDialog } from "./dialogs.js";
 import { registerEntryPoints } from "./entry-points.js";
 import { getTargets } from "./rules.js";
+import { registerSessions } from "./sessions.js";
 import { registerSettings } from "./settings.js";
 import { registerUndo } from "./undo.js";
 import {
-  onBuyQuery, onMessageQuery, onOfferQuery, onSellQuery, onTransferQuery, requestPurchase, requestSale, requestTransfer
+  onBuyQuery, onMessageQuery, onOfferQuery, onSellQuery, onTransferQuery, registerTransferSocket, requestPurchase,
+  requestSale, requestTransfer
 } from "./transfer.js";
 
 Hooks.once("init", () => {
@@ -30,6 +32,11 @@ Hooks.once("init", () => {
     `${TEMPLATE_PATH}/offer.hbs`,
     `${TEMPLATE_PATH}/chat-card.hbs`
   ]);
+});
+
+Hooks.once("setup", () => {
+  registerSessions();
+  registerTransferSocket();
 });
 
 Hooks.once("ready", () => {

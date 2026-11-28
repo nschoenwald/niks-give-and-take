@@ -151,7 +151,8 @@ export function checkGrant({ item, target, quantity, user }) {
   if ( !user.isGM ) return { ok: false, reason: "NotAllowed" };
   if ( !item || !target ) return { ok: false, reason: "Missing" };
   if ( !sys.isGrantable(item) ) return { ok: false, reason: "NotGiveable" };
-  if ( !getGrantTargets(user).some(a => sameActor(a, target)) ) return { ok: false, reason: "NotAllowed" };
+  // The GM may hand out to any actor that holds items (the dialog lists the usual ones, a token drop adds its actor)
+  if ( !sys.canHoldItems(target) ) return { ok: false, reason: "NotAllowed" };
   if ( !Number.isInteger(quantity) || (quantity < 1) ) return { ok: false, reason: "InvalidQuantity" };
   return { ok: true };
 }
@@ -326,6 +327,8 @@ export const SALE_PRICE = { half: "half", full: "full", custom: "custom" };
 
 /**
  * Check a sale for the user who asked for it, and work out the price.
+ * A custom price above the full price needs the GM's approval when a player sells from an actor they don't own (a
+ * group they belong to): otherwise they could put any amount into the group and take it out.
  * @param {object} config
  * @param {Actor} config.source              The seller.
  * @param {Item} config.item
@@ -333,7 +336,8 @@ export const SALE_PRICE = { half: "half", full: "full", custom: "custom" };
  * @param {string} config.priceMode          A SALE_PRICE value.
  * @param {number|null} [config.customPrice] Total price for "custom", in the item's denomination.
  * @param {User} config.user
- * @returns {Promise<{ok: true, price: sys.Price}|{ok: false, reason: string, data?: object}>}
+ * @returns {Promise<{ok: true, price: sys.Price, fullPrice: sys.Price, needsApproval: boolean}
+ *   |{ok: false, reason: string, data?: object}>}
  */
 export async function checkSale({ source, item, quantity, priceMode, customPrice=null, user }) {
   const fail = (reason, data) => ({ ok: false, reason, data });
@@ -345,19 +349,24 @@ export async function checkSale({ source, item, quantity, priceMode, customPrice
   if ( !canSellFrom(source, user) ) return fail("SellingDisabled");
   if ( !user.isGM && sys.isUnidentified(item) ) return fail("Unidentified");
 
+  const fullPrice = await sys.getPrice(item, quantity);
   let price;
+  let needsApproval = false;
   if ( priceMode === SALE_PRICE.custom ) {
     const value = Number(customPrice);
     if ( (customPrice === null) || (customPrice === "") || !Number.isFinite(value) || (value < 0) ) {
       return fail("InvalidPrice");
     }
-    price = { value, denomination: sys.getListedPrice(item).denomination };
+    price = { value, denomination: fullPrice.denomination };
+    needsApproval = !user.isGM && !can(source, user, "OWNER") && (value > fullPrice.value)
+      && !value.almostEqual(fullPrice.value);
   } else if ( (priceMode === SALE_PRICE.half) || (priceMode === SALE_PRICE.full) ) {
-    const base = await sys.getPrice(item, quantity);
-    price = { value: priceMode === SALE_PRICE.half ? base.value / 2 : base.value, denomination: base.denomination };
+    price = {
+      value: priceMode === SALE_PRICE.half ? fullPrice.value / 2 : fullPrice.value, denomination: fullPrice.denomination
+    };
   }
   else return fail("InvalidPrice");
-  return { ok: true, price };
+  return { ok: true, price, fullPrice, needsApproval };
 }
 
 /**

@@ -37,7 +37,11 @@
       "SalePrice": "Price",
       "HalfPrice": "Half price",
       "FullPrice": "Full price",
-      "CustomPrice": "Custom price"
+      "CustomPrice": "Custom price",
+      "ListedBundle": "Listed price: {price} for {count}",
+      "ListedEach": "Listed price: {price} each",
+      "ListedAssumed": "Listed price: {price}, taken as the price of one (unknown bundle size)",
+      "CustomPriceLimit": "A custom price above the full price needs the GM's approval."
     },
     "Offer": {
       "Title": {
@@ -51,9 +55,11 @@
         "Take": "{user} wants {target} to take {what} from {source}.",
         "Buy": "{user} wants {target} to buy {what} from {source} for {price}.",
         "BuyNoSeller": "{user} wants {target} to buy {what} for {price}.",
-        "Sell": "{user} wants {source} to sell {what} for {price}."
+        "Sell": "{user} wants {source} to sell {what} for {price}.",
+        "SellAbove": "{user} wants {source} to sell {what} for {price}, more than its full price of {full}."
       },
-      "Hint": "Closes on its own after a minute without an answer.",
+      "Countdown": "Closes on its own in {seconds} s without an answer.",
+      "Details": "Item description",
       "Accept": "Accept",
       "Decline": "Decline",
       "Seller": "{target} wants to buy {what} from {source} for {price}."
@@ -95,7 +101,7 @@
       "NoQueryPermission": "Your user role isn't allowed to send requests to the GM. The GM can change the \"Query Users\" permission.",
       "NoTargets": "There is nobody you can transfer to.",
       "PickTarget": "Choose who gets it.",
-      "Failed": "The transfer failed. See the console (F12) for details.",
+      "Failed": "The transfer failed and nothing was changed. See the console (F12) for details.",
       "NoBuyers": "None of your characters can buy this.",
       "PickBuyer": "Choose who buys it.",
       "NoPrice": "This item has no price, so it can't be bought.",
@@ -104,7 +110,9 @@
       "BuyingDisabled": "The GM has turned off buying from here.",
       "Unidentified": "Unidentified items can't be bought.",
       "SellingDisabled": "You can't sell items of this character.",
-      "PackLocked": "The compendium \"{name}\" is locked. The GM has to unlock it first."
+      "PackLocked": "The compendium \"{name}\" is locked. The GM has to unlock it first.",
+      "PriceNeedsGM": "A price above the full price ({price}) needs a GM to be online to approve it.",
+      "PriceChanged": "The price changed in the meantime. Please try again."
     },
     "Settings": {
       "ApprovalMode": {
@@ -156,7 +164,7 @@
       },
       "TokenDrop": {
         "Name": "Give by Dropping onto a Token",
-        "Hint": "Dropping one of your items onto another character's token opens the give dialog."
+        "Hint": "Dropping one of your items onto another character's token opens the give dialog. For the GM, dropping an item from the Items sidebar or a compendium onto any token hands out a copy."
       },
       "Buying": {
         "Name": "Buying",
@@ -169,7 +177,7 @@
       },
       "AllowSelling": {
         "Name": "Selling",
-        "Hint": "Players can sell items of their characters, and of groups they belong to when taking from the party is allowed, with \"Sell…\" in the item's menu. The item goes into the \"Sold Items\" world compendium (a folder per seller) and the seller gets the money: half price by default, full price for gemstones, art objects, trade goods and treasure, or a custom price. Without a GM online, players can sell from characters and groups they own; the copy is then only kept if players have owner access to the compendium."
+        "Hint": "Players can sell items of their characters, and of groups they belong to when taking from the party is allowed, with \"Sell…\" in the item's menu. The item goes into the \"Sold Items\" world compendium (a folder per seller) and the seller gets the money: half price by default, full price for gemstones, art objects, trade goods and treasure, or a custom price. Without a GM online, players can sell from characters and groups they own; the copy is then only kept if players have owner access to the compendium. Players who sell an item of a group they don't own need the GM's approval for a custom price above the full price."
       }
     },
     "Undo": {

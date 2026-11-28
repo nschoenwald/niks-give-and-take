@@ -3,5 +3,11 @@
     {{#if img}}<img src="{{img}}" alt="">{{/if}}
     <p class="ngt-offer-text">{{text}}</p>
   </div>
-  <p class="hint">{{hint}}</p>
+  {{#if description}}
+  <details class="ngt-offer-details">
+    <summary>{{detailsLabel}}</summary>
+    <div class="ngt-offer-description">{{{description}}}</div>
+  </details>
+  {{/if}}
+  <p class="hint" data-countdown></p>
 </div>

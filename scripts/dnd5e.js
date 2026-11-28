@@ -3,6 +3,8 @@
  * Checked against dnd5e 6.0.6 and 6.1.0.
  */
 
+import { MODULE_ID } from "./constants.js";
+
 /** Item types merged into an existing stack on the recipient (dnd5e itself stacks consumables on drop). */
 const STACKABLE_TYPES = new Set(["consumable", "loot"]);
 
@@ -11,6 +13,9 @@ const VALUABLE_LOOT = new Set(["gem", "art", "trade", "treasure"]);
 
 /** Item system fields reset when an item changes hands (same list as dnd5e's `_onDropResetData`). */
 const RESET_FIELDS = ["attuned", "equipped", "prepared", "crew.value"];
+
+/** Item flag (below the module id) with the quantity the listed price is for, set when a copy is made. */
+const BUNDLE_FLAG = "bundle";
 
 /* -------------------------------------------- */
 /*  Actors                                      */
@@ -134,8 +139,14 @@ export async function getDeleteIds(item) {
  */
 export async function buildItemData(item, quantity) {
   // Sidebar and compendium items go through core's import cleanup, which records the compendium source (stacking)
-  const transformAll = item.parent ? doc => doc.toObject()
-    : doc => game.items.fromCompendium(doc, { clearFolder: true, keepId: true });
+  // and the quantity its price is for (a bundle: Arrows at 1 gp for 20), so prices stay right later on
+  const transformAll = item.parent ? doc => doc.toObject() : doc => {
+    const data = game.items.fromCompendium(doc, { clearFolder: true, keepId: true });
+    if ( ("quantity" in (data.system ?? {})) && !foundry.utils.getProperty(data, `flags.${MODULE_ID}.${BUNDLE_FLAG}`) ) {
+      foundry.utils.setProperty(data, `flags.${MODULE_ID}.${BUNDLE_FLAG}`, Math.max(1, getQuantity(doc)));
+    }
+    return data;
+  };
   return dnd5e.documents.Item5e.createWithContents([item], {
     transformAll,
     transformFirst: data => {
@@ -263,6 +274,15 @@ export function isUnidentified(item) {
 
 /**
  * @param {Item} item
+ * @returns {string}  The item's description as HTML (the unidentified description for unidentified items).
+ */
+export function getDescription(item) {
+  const html = isUnidentified(item) ? item.system?.unidentified?.description : item.system?.description?.value;
+  return String(html ?? "");
+}
+
+/**
+ * @param {Item} item
  * @returns {boolean}  Whether the item is a valuable (gemstone, art object, trade good, treasure), which sells at full
  *   price by default instead of half.
  */
@@ -273,22 +293,35 @@ export function isValuable(item) {
 /**
  * How many items the listed price is for.
  * - Sidebar and compendium items: their own quantity (Arrows: 20).
- * - Items on an actor: the quantity of the sidebar or compendium item they were created from, since their own
- *   quantity changes as they're used or sold. Without one, the price is for a single item.
+ * - Items on an actor: the bundle recorded when this module made the copy, else the quantity of the sidebar or
+ *   compendium item they were created from, since their own quantity changes as they're used or sold. Without either,
+ *   the price is taken to be for a single item (`known: false`).
  * @param {Item} item
- * @returns {Promise<number>}
+ * @returns {Promise<{size: number, known: boolean}>}
  */
 async function bundleSize(item) {
-  if ( !item.parent ) return Math.max(1, getQuantity(item));
+  if ( !item.parent ) return { size: Math.max(1, getQuantity(item)), known: true };
+  const recorded = Math.round(Number(item.getFlag?.(MODULE_ID, BUNDLE_FLAG)));
+  if ( recorded >= 1 ) return { size: recorded, known: true };
   const sourceId = item._stats?.compendiumSource ?? item.flags?.core?.sourceId;
-  if ( !sourceId ) return 1;
+  if ( !sourceId ) return { size: 1, known: false };
   try {
     const original = await fromUuid(sourceId);
-    if ( (original instanceof Item) && !original.parent ) return Math.max(1, getQuantity(original));
+    if ( (original instanceof Item) && !original.parent ) return { size: Math.max(1, getQuantity(original)), known: true };
   } catch(err) {
     // The original's compendium may be gone; fall back to a single item
   }
-  return 1;
+  return { size: 1, known: false };
+}
+
+/**
+ * What the item's listed price is for, to show in the buy and sell dialogs.
+ * @param {Item} item
+ * @returns {Promise<{listed: Price, bundle: number, known: boolean}>}
+ */
+export async function getPriceBasis(item) {
+  const { size, known } = await bundleSize(item);
+  return { listed: getListedPrice(item), bundle: size, known };
 }
 
 /**
@@ -297,7 +330,7 @@ async function bundleSize(item) {
  */
 export async function getUnitPrice(item) {
   const { value, denomination } = getListedPrice(item);
-  return { value: value / await bundleSize(item), denomination };
+  return { value: value / (await bundleSize(item)).size, denomination };
 }
 
 /**
@@ -325,13 +358,49 @@ export async function getPrice(item, quantity) {
  * @param {Price} price
  * @returns {Record<string, number>|null}  The buyer's new currency, or null if they can't afford it.
  */
-export function getPayment(actor, { value, denomination }) {
+export function getPayment(actor, price) {
   if ( !hasCurrency(actor) ) return null;
-  if ( !(value > 0) ) return getCurrency(actor);
-  const updates = dnd5e.applications.CurrencyManager.getActorCurrencyUpdates(actor, value, denomination,
+  return payFrom(getCurrency(actor), price);
+}
+
+/**
+ * Pay a price from a set of coins, making change from bigger coins where needed.
+ * @param {Record<string, number>} currency  The coins, one entry per denomination.
+ * @param {Price} price
+ * @returns {Record<string, number>|null}  The coins left, or null if there aren't enough.
+ */
+function payFrom(currency, { value, denomination }) {
+  if ( !(value > 0) ) return { ...currency };
+  // dnd5e's helper only reads `actor.system.currency` (it doesn't look at containers unless asked to)
+  const holder = { system: { currency: { ...currency } } };
+  const updates = dnd5e.applications.CurrencyManager.getActorCurrencyUpdates(holder, value, denomination,
     { makeChange: true });
   if ( (updates.remainder > 0) && !updates.remainder.almostEqual(0) ) return null;
-  return Object.fromEntries(Object.keys(getCurrency(actor)).map(k => [k, updates.system.currency[k] ?? 0]));
+  return Object.fromEntries(Object.keys(currency).map(k => [k, updates.system.currency[k] ?? 0]));
+}
+
+/**
+ * An actor's currency after taking away coins they received (positive values) and giving back coins they paid
+ * (negative values). Coins they no longer have in that denomination are paid with others, making change.
+ * @param {Actor} actor
+ * @param {Record<string, number>} delta
+ * @returns {Record<string, number>|null}  The new currency, or null if the actor doesn't have enough money left.
+ */
+export function reverseCurrency(actor, delta) {
+  let currency = getCurrency(actor);
+  const entries = Object.entries(delta ?? {})
+    .map(([k, v]) => [k, Number(v)])
+    .filter(([k, v]) => (k in currency) && Number.isFinite(v) && (v !== 0));
+  for ( const [k, v] of entries ) if ( v < 0 ) currency[k] -= v;
+  for ( const [k, v] of entries ) {
+    if ( v <= 0 ) continue;
+    if ( currency[k] >= v ) currency[k] -= v;
+    else {
+      currency = payFrom(currency, { value: v, denomination: k });
+      if ( !currency ) return null;
+    }
+  }
+  return currency;
 }
 
 /**

@@ -56,6 +56,32 @@
   margin: 0;
 }
 
+/* Item description in an offer, folded away by default */
+.ngt-dialog .ngt-offer-details {
+  border: 1px solid var(--ngt-border);
+  border-radius: 4px;
+  padding: 0.25rem 0.5rem;
+}
+
+.ngt-dialog .ngt-offer-details > summary {
+  cursor: pointer;
+  color: var(--ngt-muted);
+}
+
+.ngt-dialog .ngt-offer-description {
+  max-height: 12rem;
+  overflow-y: auto;
+  margin-top: 0.25rem;
+}
+
+.ngt-dialog .ngt-offer-description > :first-child {
+  margin-top: 0;
+}
+
+.ngt-dialog .ngt-offer-description > :last-child {
+  margin-bottom: 0;
+}
+
 /* Recipients */
 .ngt-dialog .ngt-target-list {
   display: grid;

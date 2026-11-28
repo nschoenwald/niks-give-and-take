@@ -14,10 +14,17 @@ const { renderTemplate } = foundry.applications.handlebars;
  * Target entries for the template.
  * @param {Actor[]} targets
  * @param {Actor|null} preset  Target to select (e.g. the token an item was dropped on).
+ * @param {object} [options]
+ * @param {boolean} [options.preferOwn]  Select the user's own character when nothing else is selected (taking and
+ *   buying, where the user's character is the likely recipient).
  * @returns {object[]}
  */
-function prepareTargets(targets, preset) {
-  const selected = targets.find(a => preset && sameActor(a, preset)) ?? (targets.length === 1 ? targets[0] : null);
+function prepareTargets(targets, preset, { preferOwn=false }={}) {
+  const own = preferOwn ? game.user.character : null;
+  const selected = targets.find(a => preset && sameActor(a, preset))
+    ?? (targets.length === 1 ? targets[0] : null)
+    ?? targets.find(a => own && sameActor(a, own))
+    ?? null;
   return targets.map(actor => ({
     uuid: actor.uuid,
     name: actor.name,
@@ -40,6 +47,34 @@ function syncQuantity(root) {
     const value = Math.clamp(Number(number.value) || 1, Number(number.min), Number(number.max));
     range.value = value;
   });
+}
+
+/**
+ * Keep the confirm button disabled until a recipient is chosen, so the dialog doesn't close without one.
+ * @param {HTMLElement} root
+ */
+function requireTarget(root) {
+  const button = root.querySelector('button[data-action="confirm"]');
+  const radios = Array.from(root.querySelectorAll('input[type=radio][name="target"]'));
+  if ( !button || !radios.length ) return;
+  const update = () => button.disabled = !radios.some(r => r.checked);
+  for ( const radio of radios ) radio.addEventListener("change", update);
+  update();
+}
+
+/**
+ * The item's listed price and what it is for, e.g. "Listed price: 1 gp for 20".
+ * @param {Item} item
+ * @returns {Promise<string|null>}
+ */
+async function priceBasisText(item) {
+  const { listed, bundle, known } = await sys.getPriceBasis(item);
+  if ( !(listed.value > 0) ) return null;
+  const price = sys.formatPrice(listed);
+  if ( bundle > 1 ) return tf("Dialog.ListedBundle", { price, count: bundle });
+  // On an actor without a known origin, the price is taken to be per item: say so, so a GM can correct it
+  if ( !known && (sys.getQuantity(item) > 1) ) return tf("Dialog.ListedAssumed", { price });
+  return tf("Dialog.ListedEach", { price });
 }
 
 /**
@@ -76,9 +111,9 @@ export async function openItemDialog(item, { target=null }={}) {
   const content = await renderTemplate(`${TEMPLATE_PATH}/give-item.hbs`, {
     item: { name: item.name, img: item.img, stack: max > 1 ? tf("Dialog.Owned", { quantity: max }) : null },
     contents: contents ? tf("Dialog.Contents", { count: contents }) : null,
-    targets: prepareTargets(targets, target),
+    targets: prepareTargets(targets, target, { preferOwn: take }),
     targetLabel: t(take ? "Dialog.TakeFor" : "Dialog.GiveTo"),
-    quantity: fixedQuantity ? null : { max, value: max }
+    quantity: fixedQuantity ? null : { max, value: 1 }
   });
 
   const verb = take ? "Take" : "Give";
@@ -95,7 +130,10 @@ export async function openItemDialog(item, { target=null }={}) {
       { action: "cancel", label: t("Dialog.Cancel"), icon: "fa-solid fa-xmark" }
     ],
     rejectClose: false,
-    render: (event, dialog) => syncQuantity(dialog.element)
+    render: (event, dialog) => {
+      syncQuantity(dialog.element);
+      requireTarget(dialog.element);
+    }
   });
   if ( !result || (result === "cancel") ) return null;
   if ( !result.target ) {
@@ -122,6 +160,8 @@ export async function openItemDialog(item, { target=null }={}) {
 async function openGrantDialog(item, { target=null }={}) {
   if ( !sys.isGrantable(item) ) return null;
   const targets = getGrantTargets();
+  // An actor the item was dropped onto is a recipient too, even if it isn't one of the usual ones (an NPC)
+  if ( target && sys.canHoldItems(target) && !targets.some(a => sameActor(a, target)) ) targets.unshift(target);
   if ( !targets.length ) {
     ui.notifications.warn(t("Error.NoTargets"));
     return null;
@@ -148,7 +188,8 @@ async function openGrantDialog(item, { target=null }={}) {
       },
       { action: "cancel", label: t("Dialog.Cancel"), icon: "fa-solid fa-xmark" }
     ],
-    rejectClose: false
+    rejectClose: false,
+    render: (event, dialog) => requireTarget(dialog.element)
   });
   if ( !result || (result === "cancel") ) return null;
   if ( !result.target ) {
@@ -185,7 +226,7 @@ export async function openCurrencyDialog(source, { target=null }={}) {
     source: { name: source.name, img: source.img },
     available: t("Dialog.Available"),
     denominations: sys.getDenominations().map(d => ({ ...d, max: have[d.key], disabled: !have[d.key] })),
-    targets: prepareTargets(targets, target),
+    targets: prepareTargets(targets, target, { preferOwn: take }),
     targetLabel: t(take ? "Dialog.TakeFor" : "Dialog.GiveTo")
   });
 
@@ -202,7 +243,8 @@ export async function openCurrencyDialog(source, { target=null }={}) {
       },
       { action: "cancel", label: t("Dialog.Cancel"), icon: "fa-solid fa-xmark" }
     ],
-    rejectClose: false
+    rejectClose: false,
+    render: (event, dialog) => requireTarget(dialog.element)
   });
   if ( !result || (result === "cancel") ) return null;
   if ( !result.target ) {
@@ -287,8 +329,9 @@ export async function openBuyDialog(item, { target=null }={}) {
       name: item.name, img: item.img, stack: (max > 1) ? tf("Dialog.Owned", { quantity: max }) : null
     },
     seller: source ? tf("Dialog.SoldBy", { name: source.name }) : null,
+    basis: await priceBasisText(item),
     contents: contents ? tf("Dialog.Contents", { count: contents }) : null,
-    targets: prepareTargets(buyers, target),
+    targets: prepareTargets(buyers, target, { preferOwn: true }),
     targetLabel: t("Dialog.BuyFor"),
     fixedQuantity,
     // Sidebar and compendium items default to the bundle their price is for (Arrows: 20)
@@ -320,6 +363,7 @@ export async function openBuyDialog(item, { target=null }={}) {
     render: (event, dialog) => {
       syncQuantity(dialog.element);
       syncTotal(dialog.element, unit.denomination);
+      requireTarget(dialog.element);
     }
   });
   if ( !result || (result === "cancel") ) return null;
@@ -380,7 +424,7 @@ export async function openSellDialog(item) {
   const max = sys.getQuantity(item);
   const contents = await sys.countContents(item);
   const fixedQuantity = ((max <= 1) || (contents > 0)) ? max : null;
-  const priceQuantity = fixedQuantity ?? max;
+  const priceQuantity = fixedQuantity ?? 1;
   const total = await sys.getPrice(item, priceQuantity);
   const unit = total.value / priceQuantity;
   const priced = unit > 0;
@@ -388,11 +432,15 @@ export async function openSellDialog(item) {
   if ( priced ) mode = sys.isValuable(item) ? SALE_PRICE.full : SALE_PRICE.half;
   const startValue = mode === SALE_PRICE.half ? total.value / 2 : total.value;
 
+  // A player selling from a group they don't own needs the GM's OK for more than the full price (see checkSale)
+  const limited = !isGM && !source.testUserPermission(game.user, "OWNER");
   const content = await renderTemplate(`${TEMPLATE_PATH}/sell-item.hbs`, {
     item: { name: item.name, img: item.img, stack: (max > 1) ? tf("Dialog.Owned", { quantity: max }) : null },
+    basis: await priceBasisText(item),
     contents: contents ? tf("Dialog.Contents", { count: contents }) : null,
+    priceHint: limited ? t("Dialog.CustomPriceLimit") : null,
     fixedQuantity,
-    quantity: fixedQuantity ? null : { max, value: max },
+    quantity: fixedQuantity ? null : { max, value: 1 },
     price: {
       exact: unit,
       abbr: sys.denominationAbbr(total.denomination),

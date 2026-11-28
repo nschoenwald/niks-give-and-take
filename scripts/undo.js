@@ -3,7 +3,7 @@
  * what it did in the message (`flags.niks-give-and-take.undo`, see the UndoData typedef in transfer.js).
  *
  * Everything is checked before anything changes: if the item was used, moved or sold on since, or the money was
- * spent, the undo is refused and nothing happens.
+ * spent (and the actor's other coins don't cover it), the undo is refused and nothing happens.
  */
 
 import { MODULE_ID, OPERATION_OPTIONS, logError, t, tf } from "./constants.js";
@@ -114,15 +114,13 @@ async function planUndo(undo) {
     const actor = await actorOf(uuid);
     if ( !actor || !sys.hasCurrency(actor) ) return fail("Missing");
     if ( !allowed(actor) ) return fail("NotAllowed");
+    // Coins of another denomination can pay back what was received, with change (the gold was broken into silver)
     const have = sys.getCurrency(actor);
-    const next = {};
-    for ( const [key, value] of Object.entries(delta ?? {}) ) {
-      if ( !(key in have) || !Number.isFinite(Number(value)) ) continue;
-      next[key] = have[key] - Number(value);
-      if ( next[key] < 0 ) return fail("MoneySpent", { name: actor.name });
-    }
-    if ( Object.keys(next).length ) {
-      steps.push(() => actor.update(sys.currencyUpdate(next), { ...OPERATION_OPTIONS }));
+    const next = sys.reverseCurrency(actor, delta);
+    if ( !next ) return fail("MoneySpent", { name: actor.name });
+    const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== have[k]));
+    if ( Object.keys(changed).length ) {
+      steps.push(() => actor.update(sys.currencyUpdate(changed), { ...OPERATION_OPTIONS }));
     }
   }
 

@@ -10,6 +10,7 @@
  * @property {number} [quantity]             Quantity that changes hands (kind "item").
  * @property {Record<string, number>} [amounts]  Currency per denomination (kind "currency").
  * @property {string|null} [sceneId]         Scene the requesting user is viewing (distance rule).
+ * @property {string} [requestId]            Random id, so a GM signed in more than once runs it only once.
  *
  * A purchase request, also plain JSON:
  * @typedef {object} PurchaseRequest
@@ -44,9 +45,11 @@
 import { MODULE_ID, OFFER_TIMEOUT, OPERATION_OPTIONS, QUERY, TEMPLATE_PATH, logError, t, tf } from "./constants.js";
 import * as sys from "./dnd5e.js";
 import { checkGrant, checkPurchase, checkSale, checkTransfer, isTake, playerOwners } from "./rules.js";
+import { broadcast, onBroadcast, runOnce } from "./sessions.js";
 import { APPROVAL, CHAT, getSetting } from "./settings.js";
 
 const { renderTemplate } = foundry.applications.handlebars;
+const { randomID } = foundry.utils;
 
 /** The world compendium sold items are kept in (`world.<name>`). Created on the first sale. */
 export const SOLD_PACK_NAME = "ngt-sold-items";
@@ -63,7 +66,7 @@ const { escapeHTML } = foundry.utils;
  * @returns {Promise<object>}  The result (`status`: "done", "declined", "expired" or "error").
  */
 export async function requestTransfer(request) {
-  request = { ...request, sceneId: request.sceneId ?? canvas.scene?.id ?? null };
+  request = { ...request, sceneId: request.sceneId ?? canvas.scene?.id ?? null, requestId: randomID() };
   const resolved = await resolveRequest(request);
   const check = checkTransfer({ ...resolved, user: game.user });
   if ( !check.ok ) return report({ status: "error", reason: check.reason, data: check.data });
@@ -71,19 +74,33 @@ export async function requestTransfer(request) {
   let result;
   if ( canRunLocally(resolved, game.user) ) result = await processTransfer(request, game.user);
   else {
-    const gm = game.users.activeGM;
-    if ( !gm ) return report({ status: "error", reason: "NoGM" });
+    if ( !game.users.activeGM ) return report({ status: "error", reason: "NoGM" });
     if ( !game.user.hasPermission("QUERY_USER") ) return report({ status: "error", reason: "NoQueryPermission" });
-    const approval = getApproval(resolved, game.user);
-    if ( approval ) ui.notifications.info(tf(`Notify.Waiting.${approval.type}`, { name: approval.name }));
-    try {
-      result = await gm.query(QUERY.transfer, request);
-    } catch(err) {
-      logError(err);
-      result = { status: "error", reason: "Failed" };
-    }
+    result = await queryGM(QUERY.transfer, request, getApproval(resolved, game.user));
   }
   return report(result);
+}
+
+/**
+ * Send a request to the active GM. While someone has to approve it, a notification says who the user waits for; it
+ * stays until the answer arrives.
+ * @param {string} name                    The query name.
+ * @param {object} request
+ * @param {{type: string, name: string}|null} approval
+ * @returns {Promise<object>}  The result.
+ */
+async function queryGM(name, request, approval) {
+  const waiting = approval
+    ? ui.notifications.info(tf(`Notify.Waiting.${approval.type}`, { name: approval.name }), { permanent: true })
+    : null;
+  try {
+    return await game.users.activeGM.query(name, request);
+  } catch(err) {
+    logError(err);
+    return { status: "error", reason: "Failed" };
+  } finally {
+    if ( waiting ) ui.notifications.remove(waiting);
+  }
 }
 
 /**
@@ -113,11 +130,24 @@ function report(result) {
 /* -------------------------------------------- */
 
 /**
+ * The scene a user looks at, for the distance rule. Foundry tracks which scene other users view, so for them that
+ * counts rather than what their client sent.
+ * @param {object} request
+ * @param {User} user
+ * @returns {Scene|null}
+ */
+function sceneFor(request, user) {
+  const id = (user && !user.isSelf && user.viewedScene) ? user.viewedScene : request.sceneId;
+  return game.scenes.get(id) ?? null;
+}
+
+/**
  * Turn a request into documents. Never trusts anything but the UUIDs and numbers.
  * @param {TransferRequest} request
+ * @param {User} [user]  The requesting user.
  * @returns {Promise<object>}  Arguments for `checkTransfer` (without the user).
  */
-async function resolveRequest(request) {
+async function resolveRequest(request, user=game.user) {
   const source = await fromUuid(request.sourceUuid);
   const target = await fromUuid(request.targetUuid);
   const isActor = doc => doc instanceof Actor;
@@ -130,12 +160,14 @@ async function resolveRequest(request) {
     item: isActor(source) ? (source.items.get(request.itemId) ?? null) : null,
     quantity: Number(request.quantity),
     amounts,
-    scene: game.scenes.get(request.sceneId) ?? null
+    scene: sceneFor(request, user)
   };
 }
 
 /**
- * A user may run a transfer on their own client when they own both actors and no GM approval is required.
+ * A user may run a transfer on their own client when they own both actors and no GM approval is required. Several
+ * players may own a group, so with a GM online, transfers with a group go through the GM's queue: two players can't
+ * take the last potion at the same moment.
  * @param {object} resolved
  * @param {User} user
  * @returns {boolean}
@@ -143,7 +175,10 @@ async function resolveRequest(request) {
 function canRunLocally({ source, target }, user) {
   if ( user.isGM ) return true;
   if ( getSetting("approvalMode") === APPROVAL.gm ) return false;
-  return source.testUserPermission(user, "OWNER") && target.testUserPermission(user, "OWNER");
+  if ( !source.testUserPermission(user, "OWNER") || !target.testUserPermission(user, "OWNER") ) return false;
+  const viaGM = (sys.isGroup(source) || sys.isGroup(target)) && game.users.activeGM
+    && user.hasPermission("QUERY_USER");
+  return !viaGM;
 }
 
 /**
@@ -187,6 +222,64 @@ export function enqueue(fn) {
 }
 
 /**
+ * Changes to reverse when a transfer fails partway, so nothing is left half done.
+ */
+class Rollback {
+  #steps = [];
+
+  /**
+   * @param {function(): Promise<*>} fn  Reverses a change that was just made.
+   */
+  add(fn) {
+    this.#steps.push(fn);
+  }
+
+  /**
+   * Reverse the changes, newest first. Keeps going when one step fails.
+   */
+  async run() {
+    for ( const fn of this.#steps.reverse() ) {
+      try {
+        await fn();
+      } catch(err) {
+        logError("Could not reverse a change of a failed transfer", err);
+      }
+    }
+    this.#steps = [];
+  }
+}
+
+/**
+ * Run the document changes of a transfer; if one fails, reverse the ones already made.
+ * @param {function(Rollback): Promise<object>} fn
+ * @returns {Promise<object|null>}  What `fn` returned, or null after a failure.
+ */
+async function withRollback(fn) {
+  const rollback = new Rollback();
+  try {
+    return await fn(rollback);
+  } catch(err) {
+    logError(err);
+    await rollback.run();
+    return null;
+  }
+}
+
+/**
+ * Post the chat message and call the hook of a finished transfer. A failure here doesn't undo the transfer.
+ * @param {object} note        See `processTransfer`.
+ * @param {object} hookData
+ */
+async function finish(note, hookData) {
+  try {
+    await announce(note);
+  } catch(err) {
+    logError(err);
+  }
+  Hooks.callAll(`${MODULE_ID}.transferred`, hookData);
+}
+
+/**
  * The GM-side handler of the transfer query.
  * @param {TransferRequest} request
  * @param {{user: User}} context
@@ -194,7 +287,7 @@ export function enqueue(fn) {
  */
 export async function onTransferQuery(request, { user }) {
   if ( !game.user.isActiveGM ) return { status: "error", reason: "NoGM" };
-  return processTransfer(request, user);
+  return runOnce(request?.requestId, () => processTransfer(request, user));
 }
 
 /**
@@ -204,7 +297,7 @@ export async function onTransferQuery(request, { user }) {
  * @returns {Promise<object>}
  */
 async function processTransfer(request, user) {
-  let resolved = await resolveRequest(request);
+  let resolved = await resolveRequest(request, user);
   let check = checkTransfer({ ...resolved, user });
   if ( !check.ok ) return { status: "error", reason: check.reason, data: check.data };
 
@@ -218,33 +311,30 @@ async function processTransfer(request, user) {
 
   return enqueue(async () => {
     // Things may have changed while waiting for an answer or for the queue
-    resolved = await resolveRequest(request);
+    resolved = await resolveRequest(request, user);
     check = checkTransfer({ ...resolved, user });
     if ( !check.ok ) return { status: "error", reason: check.reason, data: check.data };
-    try {
-      const outcome = resolved.kind === "item" ? await moveItem(resolved) : await moveCurrency(resolved);
-      const note = {
-        kind: resolved.kind,
-        take: isTake(resolved.source, user),
-        sourceUuid: resolved.source.uuid,
-        targetUuid: resolved.target.uuid,
-        itemUuid: outcome.item?.uuid ?? null,
-        quantity: resolved.quantity,
-        amounts: outcome.amounts ?? null,
-        remind: check.remind,
-        undo: outcome.undo
-      };
-      const summary = describe({ ...note, source: resolved.source, target: resolved.target, item: outcome.item });
-      await announce(note);
-      Hooks.callAll(`${MODULE_ID}.transferred`, {
-        kind: resolved.kind, source: resolved.source, target: resolved.target, item: outcome.item ?? null,
-        quantity: resolved.quantity, amounts: outcome.amounts ?? null, user
-      });
-      return { status: "done", summary: summary.text };
-    } catch(err) {
-      logError(err);
-      return { status: "error", reason: "Failed" };
-    }
+    const outcome = await withRollback(rollback => (resolved.kind === "item" ? moveItem(resolved, rollback)
+      : moveCurrency(resolved, rollback)));
+    if ( !outcome ) return { status: "error", reason: "Failed" };
+    const note = {
+      kind: resolved.kind,
+      take: isTake(resolved.source, user),
+      sourceUuid: resolved.source.uuid,
+      targetUuid: resolved.target.uuid,
+      itemUuid: outcome.item?.uuid ?? null,
+      quantity: resolved.quantity,
+      amounts: outcome.amounts ?? null,
+      remind: check.remind,
+      undo: outcome.undo
+    };
+    const info = { ...note, source: resolved.source, target: resolved.target, item: outcome.item };
+    await finish(note, {
+      kind: resolved.kind, source: resolved.source, target: resolved.target, item: outcome.item ?? null,
+      quantity: resolved.quantity, amounts: outcome.amounts ?? null, user
+    });
+    if ( !sys.isGroup(resolved.target) ) notifyOwners(resolved.target, info, user);
+    return { status: "done", summary: describe(info).text };
   });
 }
 
@@ -254,8 +344,8 @@ async function processTransfer(request, user) {
  * @param {object} resolved
  * @returns {Promise<{item: Item, undo: UndoData}>}  The item on the target (a new item, or the stack it was added to).
  */
-async function moveItem({ source, target, item, quantity }) {
-  const added = await addItem(target, item, quantity);
+async function moveItem({ source, target, item, quantity }, rollback) {
+  const added = await addItem(target, item, quantity, rollback);
   const removed = await removeItem(source, item, quantity);
   return { item: added.item, undo: { items: itemsUndo(target, added, source, removed) } };
 }
@@ -281,20 +371,27 @@ function itemsUndo(target, added, source, removed) {
  * @param {Actor} target
  * @param {Item} item      The item on another actor, or in the sidebar or a compendium.
  * @param {number} quantity
+ * @param {Rollback} rollback
  * @returns {Promise<{item: Item, record: object, data: object[]}>}  The new item or the stack it was added to,
  *   what was done (for undo), and the creation data of the moved part.
  */
-async function addItem(target, item, quantity) {
+async function addItem(target, item, quantity, rollback) {
   const data = await sys.buildItemData(item, quantity);
   const [first, ...contents] = data;
   if ( !first ) throw new Error(`Could not prepare ${item.uuid} for transfer`);
   const stack = contents.length ? null : sys.findStack(target, first);
   if ( stack ) {
-    await stack.update(sys.quantityUpdate(stack, sys.getQuantity(stack) + quantity), { ...OPERATION_OPTIONS });
+    const before = sys.getQuantity(stack);
+    await stack.update(sys.quantityUpdate(stack, before + quantity), { ...OPERATION_OPTIONS });
+    rollback.add(() => stack.update(sys.quantityUpdate(stack, before), { ...OPERATION_OPTIONS }));
     return { item: stack, record: { quantity, stackId: stack.id }, data };
   }
   const created = await Item.implementation.createDocuments([first, ...contents], {
     ...OPERATION_OPTIONS, parent: target, keepId: true
+  });
+  rollback.add(async () => {
+    const ids = created.map(i => i.id).filter(id => target.items.has(id));
+    if ( ids.length ) await Item.implementation.deleteDocuments(ids, { ...OPERATION_OPTIONS, parent: target });
   });
   return { item: created[0], record: { quantity, createdIds: created.map(i => i.id) }, data };
 }
@@ -323,19 +420,33 @@ async function removeItem(source, item, quantity) {
  * @param {object} resolved
  * @returns {Promise<{amounts: Record<string, number>, undo: UndoData}>}
  */
-async function moveCurrency({ source, target, amounts }) {
+async function moveCurrency({ source, target, amounts }, rollback) {
   const have = sys.getCurrency(source);
   const gets = sys.getCurrency(target);
   const moved = Object.fromEntries(Object.entries(amounts).filter(([, v]) => v > 0));
   const added = Object.fromEntries(Object.entries(moved).map(([k, v]) => [k, gets[k] + v]));
   const left = Object.fromEntries(Object.entries(moved).map(([k, v]) => [k, have[k] - v]));
-  await target.update(sys.currencyUpdate(added), { ...OPERATION_OPTIONS });
-  await source.update(sys.currencyUpdate(left), { ...OPERATION_OPTIONS });
+  await setCurrency(target, added, rollback);
+  await setCurrency(source, left, rollback);
   const negate = amounts => Object.fromEntries(Object.entries(amounts).map(([k, v]) => [k, -v]));
   return {
     amounts: moved,
     undo: { currency: [{ actor: target.uuid, delta: moved }, { actor: source.uuid, delta: negate(moved) }] }
   };
+}
+
+/**
+ * Set some of an actor's coins, and remember the old values in case the transfer fails later on.
+ * @param {Actor} actor
+ * @param {Record<string, number>} values
+ * @param {Rollback} rollback
+ */
+async function setCurrency(actor, values, rollback) {
+  if ( !Object.keys(values).length ) return;
+  const before = sys.getCurrency(actor);
+  const previous = Object.fromEntries(Object.keys(values).map(k => [k, before[k] ?? 0]));
+  await actor.update(sys.currencyUpdate(values), { ...OPERATION_OPTIONS });
+  rollback.add(() => actor.update(sys.currencyUpdate(previous), { ...OPERATION_OPTIONS }));
 }
 
 /* -------------------------------------------- */
@@ -362,25 +473,21 @@ export async function requestGrant({ itemUuid, targetUuid, quantity }) {
   if ( !check.ok ) return report({ status: "error", reason: check.reason });
 
   const result = await enqueue(async () => {
-    try {
-      const added = await addItem(resolved.target, resolved.item, resolved.quantity);
-      const received = added.item;
-      const note = {
-        kind: "grant", take: false, sourceUuid: null, targetUuid: resolved.target.uuid, itemUuid: received.uuid,
-        quantity: resolved.quantity, amounts: null, remind: false,
-        undo: { items: itemsUndo(resolved.target, added, null, null) }
-      };
-      const summary = describe({ ...note, source: null, target: resolved.target, item: received });
-      await announce(note);
-      Hooks.callAll(`${MODULE_ID}.transferred`, {
-        kind: "grant", source: null, target: resolved.target, item: received, quantity: resolved.quantity,
-        amounts: null, user: game.user
-      });
-      return { status: "done", summary: summary.text };
-    } catch(err) {
-      logError(err);
-      return { status: "error", reason: "Failed" };
-    }
+    const added = await withRollback(rollback => addItem(resolved.target, resolved.item, resolved.quantity, rollback));
+    if ( !added ) return { status: "error", reason: "Failed" };
+    const received = added.item;
+    const note = {
+      kind: "grant", take: false, sourceUuid: null, targetUuid: resolved.target.uuid, itemUuid: received.uuid,
+      quantity: resolved.quantity, amounts: null, remind: false,
+      undo: { items: itemsUndo(resolved.target, added, null, null) }
+    };
+    const info = { ...note, source: null, target: resolved.target, item: received };
+    await finish(note, {
+      kind: "grant", source: null, target: resolved.target, item: received, quantity: resolved.quantity,
+      amounts: null, user: game.user
+    });
+    if ( !sys.isGroup(resolved.target) ) notifyOwners(resolved.target, info, game.user);
+    return { status: "done", summary: describe(info).text };
   });
   return report(result);
 }
@@ -397,7 +504,7 @@ export async function requestGrant({ itemUuid, targetUuid, quantity }) {
  * @returns {Promise<object>}  The result (`status`: "done", "declined", "expired" or "error").
  */
 export async function requestPurchase(request) {
-  request = { ...request, sceneId: request.sceneId ?? canvas.scene?.id ?? null };
+  request = { ...request, sceneId: request.sceneId ?? canvas.scene?.id ?? null, requestId: randomID() };
   const resolved = await resolvePurchase(request);
   const check = await checkPurchase({ ...resolved, user: game.user });
   if ( !check.ok ) return report({ status: "error", reason: check.reason, data: check.data });
@@ -409,16 +516,8 @@ export async function requestPurchase(request) {
     result = await processPurchase(request, game.user);
   }
   else {
-    const gm = game.users.activeGM;
     if ( !game.user.hasPermission("QUERY_USER") ) return report({ status: "error", reason: "NoQueryPermission" });
-    const approval = getPurchaseApproval(resolved, game.user);
-    if ( approval ) ui.notifications.info(tf(`Notify.Waiting.${approval.type}`, { name: approval.name }));
-    try {
-      result = await gm.query(QUERY.buy, request);
-    } catch(err) {
-      logError(err);
-      result = { status: "error", reason: "Failed" };
-    }
+    result = await queryGM(QUERY.buy, request, getPurchaseApproval(resolved, game.user));
   }
   return report(result);
 }
@@ -438,9 +537,10 @@ function canBuyLocally({ source, target }, user) {
 /**
  * Turn a purchase request into documents.
  * @param {PurchaseRequest} request
+ * @param {User} [user]  The buyer's user.
  * @returns {Promise<object>}  Arguments for `checkPurchase` (without the user).
  */
-async function resolvePurchase(request) {
+async function resolvePurchase(request, user=game.user) {
   const item = await fromUuid(request.itemUuid);
   const target = await fromUuid(request.targetUuid);
   const isItem = item instanceof Item;
@@ -451,7 +551,7 @@ async function resolvePurchase(request) {
     target: target instanceof Actor ? target : null,
     quantity: Number(request.quantity),
     unitPrice: (unitPrice === null) || (unitPrice === "") ? null : Number(unitPrice),
-    scene: game.scenes.get(request.sceneId) ?? null
+    scene: sceneFor(request, user)
   };
 }
 
@@ -486,7 +586,7 @@ function getPurchaseApproval({ source }, user) {
  */
 export async function onBuyQuery(request, { user }) {
   if ( !game.user.isActiveGM ) return { status: "error", reason: "NoGM" };
-  return processPurchase(request, user);
+  return runOnce(request?.requestId, () => processPurchase(request, user));
 }
 
 /**
@@ -497,7 +597,7 @@ export async function onBuyQuery(request, { user }) {
  * @returns {Promise<object>}
  */
 async function processPurchase(request, user) {
-  let resolved = await resolvePurchase(request);
+  let resolved = await resolvePurchase(request, user);
   let check = await checkPurchase({ ...resolved, user });
   if ( !check.ok ) return { status: "error", reason: check.reason, data: check.data };
 
@@ -509,43 +609,43 @@ async function processPurchase(request, user) {
   }
 
   return enqueue(async () => {
-    resolved = await resolvePurchase(request);
+    resolved = await resolvePurchase(request, user);
     check = await checkPurchase({ ...resolved, user });
     if ( !check.ok ) return { status: "error", reason: check.reason, data: check.data };
     const { source, target, item, quantity } = resolved;
-    try {
+    const outcome = await withRollback(async rollback => {
       const currency = [];
-      const added = await addItem(target, item, quantity);
-      const received = added.item;
+      const added = await addItem(target, item, quantity, rollback);
       if ( source && sys.hasCurrency(source) ) {
         const gets = sys.getCurrency(source);
         const coins = sys.toCoins(check.price);
         const more = Object.fromEntries(Object.entries(coins).map(([k, v]) => [k, (gets[k] ?? 0) + v]));
-        await source.update(sys.currencyUpdate(more), { ...OPERATION_OPTIONS });
+        await setCurrency(source, more, rollback);
         currency.push({ actor: source.uuid, delta: coins });
       }
       const before = sys.getCurrency(target);
-      await target.update(sys.currencyUpdate(check.payment), { ...OPERATION_OPTIONS });
+      await setCurrency(target, check.payment, rollback);
       const paid = Object.fromEntries(Object.entries(check.payment)
         .map(([k, v]) => [k, v - (before[k] ?? 0)]).filter(([, v]) => v !== 0));
       currency.push({ actor: target.uuid, delta: paid });
       const removed = source ? await removeItem(source, item, quantity) : null;
+      return { added, removed, currency };
+    });
+    if ( !outcome ) return { status: "error", reason: "Failed" };
 
-      const note = {
-        kind: "buy", take: false, sourceUuid: source?.uuid ?? null, targetUuid: target.uuid,
-        itemUuid: received.uuid, quantity, amounts: null, price: check.price, remind: check.remind,
-        undo: { items: itemsUndo(target, added, source, removed), currency }
-      };
-      const summary = describe({ ...note, source, target, item: received });
-      await announce(note);
-      Hooks.callAll(`${MODULE_ID}.transferred`, {
-        kind: "buy", source, target, item: received, quantity, amounts: null, price: check.price, user
-      });
-      return { status: "done", summary: summary.text };
-    } catch(err) {
-      logError(err);
-      return { status: "error", reason: "Failed" };
-    }
+    const received = outcome.added.item;
+    const note = {
+      kind: "buy", take: false, sourceUuid: source?.uuid ?? null, targetUuid: target.uuid,
+      itemUuid: received.uuid, quantity, amounts: null, price: check.price, remind: check.remind,
+      undo: { items: itemsUndo(target, outcome.added, source, outcome.removed), currency: outcome.currency }
+    };
+    const info = { ...note, source, target, item: received };
+    await finish(note, {
+      kind: "buy", source, target, item: received, quantity, amounts: null, price: check.price, user
+    });
+    // The seller's players learn that their item was bought
+    if ( source && !sys.isGroup(source) ) notifyOwners(source, info, user);
+    return { status: "done", summary: describe(info).text };
   });
 }
 
@@ -561,6 +661,7 @@ async function processPurchase(request, user) {
  * @returns {Promise<object>}  The result (`status`: "done", "declined", "expired" or "error").
  */
 export async function requestSale(request) {
+  request = { ...request, requestId: randomID() };
   const resolved = await resolveSale(request);
   const check = await checkSale({ ...resolved, user: game.user });
   if ( !check.ok ) return report({ status: "error", reason: check.reason, data: check.data });
@@ -568,20 +669,15 @@ export async function requestSale(request) {
   let result;
   if ( game.user.isGM ) result = await processSale(request, game.user);
   else if ( !game.users.activeGM ) {
+    if ( check.needsApproval ) {
+      return report({ status: "error", reason: "PriceNeedsGM", data: { price: sys.formatPrice(check.fullPrice) } });
+    }
     if ( !canSellLocally(resolved, game.user) ) return report({ status: "error", reason: "NoGM" });
     result = await processSale(request, game.user);
   }
   else {
-    const gm = game.users.activeGM;
     if ( !game.user.hasPermission("QUERY_USER") ) return report({ status: "error", reason: "NoQueryPermission" });
-    const approval = getSaleApproval(game.user);
-    if ( approval ) ui.notifications.info(tf(`Notify.Waiting.${approval.type}`, { name: approval.name }));
-    try {
-      result = await gm.query(QUERY.sell, request);
-    } catch(err) {
-      logError(err);
-      result = { status: "error", reason: "Failed" };
-    }
+    result = await queryGM(QUERY.sell, request, getSaleApproval(game.user, check));
   }
   return report(result);
 }
@@ -616,13 +712,16 @@ async function resolveSale(request) {
 }
 
 /**
- * Who has to agree before a player's sale: the GM in the GM approval mode, otherwise nobody. A custom price needs no
- * extra approval: players can already change the money on their own sheets.
+ * Who has to agree before a player's sale: the GM in the GM approval mode, and for a custom price above the full
+ * price from an actor the player doesn't own (see `checkSale`). Otherwise nobody: on their own characters, players
+ * can change the money on the sheet anyway.
  * @param {User} user
+ * @param {object} check  From `checkSale`.
  * @returns {{type: "GM", user: User|null, name: string}|null}
  */
-function getSaleApproval(user) {
-  if ( user.isGM || (getSetting("approvalMode") !== APPROVAL.gm) ) return null;
+function getSaleApproval(user, check) {
+  if ( user.isGM ) return null;
+  if ( (getSetting("approvalMode") !== APPROVAL.gm) && !check?.needsApproval ) return null;
   const gm = game.users.activeGM;
   return { type: "GM", user: gm, name: gm?.name ?? t("GM") };
 }
@@ -635,7 +734,7 @@ function getSaleApproval(user) {
  */
 export async function onSellQuery(request, { user }) {
   if ( !game.user.isActiveGM ) return { status: "error", reason: "NoGM" };
-  return processSale(request, user);
+  return runOnce(request?.requestId, () => processSale(request, user));
 }
 
 /**
@@ -674,11 +773,13 @@ async function processSale(request, user) {
   let check = await checkSale({ ...resolved, user });
   if ( !check.ok ) return { status: "error", reason: check.reason, data: check.data };
 
-  const approval = getSaleApproval(user);
+  const approval = getSaleApproval(user, check);
   if ( approval ) {
     const answer = await sendOffer(approval, {
       type: approval.type, take: false, kind: "sell", source: resolved.source.name, target: null, user: user.name,
-      img: resolved.item.img, what: itemLabel(resolved.item.name, resolved.quantity), price: sys.formatPrice(check.price)
+      img: resolved.item.img, what: itemLabel(resolved.item.name, resolved.quantity), price: sys.formatPrice(check.price),
+      full: check.needsApproval ? sys.formatPrice(check.fullPrice) : null,
+      description: sys.getDescription(resolved.item), offerId: randomID()
     });
     if ( answer === null ) return { status: "expired", by: approval.name };
     if ( !answer ) return { status: "declined", by: approval.name };
@@ -688,16 +789,18 @@ async function processSale(request, user) {
     resolved = await resolveSale(request);
     check = await checkSale({ ...resolved, user });
     if ( !check.ok ) return { status: "error", reason: check.reason, data: check.data };
+    // The full price may have changed while the GM was asked
+    if ( check.needsApproval && !approval ) return { status: "error", reason: "PriceChanged" };
     const { source, item, quantity } = resolved;
-    try {
+    const outcome = await withRollback(async rollback => {
       const data = await sys.buildItemData(item, quantity);
       if ( !data?.length ) throw new Error(`Could not prepare ${item.uuid} for sale`);
       // A GM keeps a copy (creating the compendium if needed). A player selling without a GM only when they can write
       // to the existing compendium; otherwise the sale goes ahead without a copy.
       let pack = user.isGM ? await getSoldPack() : game.packs.get(`world.${SOLD_PACK_NAME}`);
       if ( user.isGM ) {
-        if ( !pack ) return { status: "error", reason: "Failed" };
-        if ( pack.locked ) return { status: "error", reason: "PackLocked", data: { name: pack.title } };
+        if ( !pack ) throw new Error("Could not create the Sold Items compendium");
+        if ( pack.locked ) return { error: { status: "error", reason: "PackLocked", data: { name: pack.title } } };
       }
       else if ( pack && (pack.locked || !pack.testUserPermission(user, "OWNER")) ) pack = null;
       let created = [];
@@ -707,6 +810,9 @@ async function processSale(request, user) {
         created = await Item.implementation.createDocuments(packData, {
           ...OPERATION_OPTIONS, pack: pack.collection, keepId: true
         });
+        rollback.add(() => Item.implementation.deleteDocuments(created.map(i => i.id), {
+          ...OPERATION_OPTIONS, pack: pack.collection
+        }));
       }
       // Without a copy, the message names the item by its name and image
       const sold = created[0] ?? { uuid: null, name: item.name, img: item.img };
@@ -714,31 +820,29 @@ async function processSale(request, user) {
       const coins = sys.toCoins(check.price);
       const have = sys.getCurrency(source);
       const more = Object.fromEntries(Object.entries(coins).map(([k, v]) => [k, (have[k] ?? 0) + v]));
-      if ( Object.keys(more).length ) await source.update(sys.currencyUpdate(more), { ...OPERATION_OPTIONS });
+      await setCurrency(source, more, rollback);
       const removed = await removeItem(source, item, quantity);
-
-      const note = {
-        kind: "sell", take: false, sourceUuid: source.uuid, targetUuid: null, itemUuid: sold.uuid, quantity,
-        itemName: sold.uuid ? null : sold.name, itemImg: sold.uuid ? null : sold.img,
-        amounts: null, price: check.price, remind: false,
-        undo: {
-          items: {
-            target: null, added: null, quantity, source: source.uuid, removed: { ...removed, fallback: data },
-            pack: pack ? { id: pack.collection, ids: created.map(i => i.id) } : null
-          },
-          currency: [{ actor: source.uuid, delta: coins }]
-        }
-      };
-      const summary = describe({ ...note, source, target: null, item: sold });
-      await announce(note);
-      Hooks.callAll(`${MODULE_ID}.transferred`, {
-        kind: "sell", source, target: null, item: created[0] ?? null, quantity, amounts: null, price: check.price, user
-      });
-      return { status: "done", summary: summary.text };
-    } catch(err) {
-      logError(err);
-      return { status: "error", reason: "Failed" };
-    }
+      return { data, pack, created, sold, coins, removed };
+    });
+    if ( !outcome ) return { status: "error", reason: "Failed" };
+    if ( outcome.error ) return outcome.error;
+    const { data, pack, created, sold, coins, removed } = outcome;
+    const note = {
+      kind: "sell", take: false, sourceUuid: source.uuid, targetUuid: null, itemUuid: sold.uuid, quantity,
+      itemName: sold.uuid ? null : sold.name, itemImg: sold.uuid ? null : sold.img,
+      amounts: null, price: check.price, remind: false,
+      undo: {
+        items: {
+          target: null, added: null, quantity, source: source.uuid, removed: { ...removed, fallback: data },
+          pack: pack ? { id: pack.collection, ids: created.map(i => i.id) } : null
+        },
+        currency: [{ actor: source.uuid, delta: coins }]
+      }
+    };
+    await finish(note, {
+      kind: "sell", source, target: null, item: created[0] ?? null, quantity, amounts: null, price: check.price, user
+    });
+    return { status: "done", summary: describe({ ...note, source, target: null, item: sold }).text };
   });
 }
 
@@ -762,7 +866,9 @@ function offerData({ kind, source, target, item, quantity, amounts }, user, type
     target: target.name,
     user: user.name,
     img: kind === "item" ? item.img : (source.img ?? null),
-    what: kind === "item" ? itemLabel(item.name, quantity) : sys.formatCurrency(amounts)
+    what: kind === "item" ? itemLabel(item.name, quantity) : sys.formatCurrency(amounts),
+    description: kind === "item" ? sys.getDescription(item) : null,
+    offerId: randomID()
   };
 }
 
@@ -784,7 +890,9 @@ function purchaseOfferData({ source, target, item, quantity }, user, type, price
     user: user.name,
     img: item.img,
     what: itemLabel(item.name, quantity),
-    price: sys.formatPrice(price)
+    price: sys.formatPrice(price),
+    description: sys.getDescription(item),
+    offerId: randomID()
   };
 }
 
@@ -802,7 +910,8 @@ async function askApproval(approval, resolved, user, price) {
 }
 
 /**
- * Show an offer to the user who has to answer it (or on this client, if that's us).
+ * Show an offer to the user who has to answer it. Goes through a query even when that is this user: then it opens in
+ * every session of the user (a GM signed in on two tabs sees it in both), and the first answer counts.
  * @param {{user: User|null}} approval
  * @param {object} data  Offer data, see `offerData`.
  * @returns {Promise<boolean|null>}
@@ -810,7 +919,6 @@ async function askApproval(approval, resolved, user, price) {
 async function sendOffer(approval, data) {
   const asker = approval.user;
   if ( !asker?.active ) return null;
-  if ( asker.isSelf ) return showOffer(data);
   try {
     return await asker.query(QUERY.offer, data, { timeout: OFFER_TIMEOUT + 5000 });
   } catch(err) {
@@ -835,8 +943,10 @@ export async function onOfferQuery(data, { user }) {
  * @returns {string}  The question of an offer dialog.
  */
 function offerText(data) {
-  const args = { user: data.user, source: data.source, target: data.target, what: data.what, price: data.price };
-  if ( data.kind === "sell" ) return tf("Offer.GM.Sell", args);
+  const args = {
+    user: data.user, source: data.source, target: data.target, what: data.what, price: data.price, full: data.full
+  };
+  if ( data.kind === "sell" ) return tf(data.full ? "Offer.GM.SellAbove" : "Offer.GM.Sell", args);
   if ( data.kind === "buy" ) {
     if ( data.type === "Seller" ) return tf("Offer.Seller", args);
     return tf(data.source ? "Offer.GM.Buy" : "Offer.GM.BuyNoSeller", args);
@@ -845,15 +955,26 @@ function offerText(data) {
   return tf("Offer.Recipient", args);
 }
 
+/** Offer dialogs open on this client, by offer id. */
+const openOffers = new Map();
+
 /**
- * Show an offer and wait for the answer. Closes itself after the timeout.
+ * Show an offer and wait for the answer. Shows the item's description, counts down and closes itself after the
+ * timeout, and closes when the same user answers it in another session.
  * @param {object} data  From `offerData`.
  * @returns {Promise<boolean|null>}
  */
 async function showOffer(data) {
   const text = offerText(data);
-  const content = await renderTemplate(`${TEMPLATE_PATH}/offer.hbs`, { img: data.img, text, hint: t("Offer.Hint") });
+  const description = data.description ? await foundry.applications.ux.TextEditor.implementation.enrichHTML(
+    foundry.utils.cleanHTML(String(data.description)), { secrets: false }
+  ) : null;
+  const content = await renderTemplate(`${TEMPLATE_PATH}/offer.hbs`, {
+    img: data.img, text, description, detailsLabel: t("Offer.Details")
+  });
+  const offerId = (typeof data.offerId === "string") ? data.offerId : null;
   let timer;
+  let ticker;
   const answer = await foundry.applications.api.DialogV2.wait({
     window: {
       title: t(`Offer.Title.${data.type}`),
@@ -869,10 +990,25 @@ async function showOffer(data) {
     ],
     rejectClose: false,
     render: (event, dialog) => {
+      if ( timer ) return;
+      const deadline = Date.now() + OFFER_TIMEOUT;
+      const countdown = dialog.element.querySelector("[data-countdown]");
+      const tick = () => {
+        const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        if ( countdown ) countdown.textContent = tf("Offer.Countdown", { seconds });
+      };
+      tick();
+      ticker = setInterval(tick, 1000);
       timer = setTimeout(() => dialog.close(), OFFER_TIMEOUT);
+      if ( offerId ) openOffers.set(offerId, dialog);
     }
   });
   clearTimeout(timer);
+  clearInterval(ticker);
+  if ( offerId ) {
+    openOffers.delete(offerId);
+    if ( (answer === "accept") || (answer === "decline") ) broadcast("offerAnswered", { offerId });
+  }
   if ( answer === "accept" ) return true;
   if ( answer === "decline" ) return false;
   return null;
@@ -939,7 +1075,7 @@ async function announce(note) {
     const gm = game.users.activeGM;
     if ( gm && game.user.hasPermission("QUERY_USER") ) {
       try {
-        await gm.query(QUERY.message, note);
+        await gm.query(QUERY.message, { ...note, requestId: randomID() });
         return;
       } catch(err) {
         logError(err);
@@ -957,8 +1093,10 @@ async function announce(note) {
  */
 export async function onMessageQuery(note, { user }) {
   if ( !game.user.isActiveGM ) throw new Error("Not the active GM");
-  await createMessage(note, user);
-  return true;
+  return runOnce(note?.requestId, async () => {
+    await createMessage(note, user);
+    return true;
+  });
 }
 
 /**
@@ -1050,4 +1188,62 @@ async function createMessage(note, user) {
     data.whisper = Array.from(ids);
   }
   await ChatMessage.implementation.create(data);
+}
+
+/* -------------------------------------------- */
+/*  Notifications for other players             */
+/* -------------------------------------------- */
+
+/**
+ * With chat messages turned off, tell the active players of an actor (other than the one who asked) what happened
+ * to it, in a notification on their screen.
+ * @param {Actor} actor
+ * @param {object} info  For `describe`.
+ * @param {User} user    The user who asked for the transfer (they get their own notification).
+ */
+function notifyOwners(actor, info, user) {
+  if ( getSetting("chatMessages") !== CHAT.off ) return;
+  const users = playerOwners(actor).filter(u => u.active && (u !== user) && !u.isSelf).map(u => u.id);
+  if ( !users.length ) return;
+  broadcast("notify", {
+    users,
+    info: {
+      kind: info.kind, take: !!info.take, source: info.source?.name ?? null, target: info.target?.name ?? null,
+      item: info.item?.name ?? null, quantity: info.quantity, amounts: info.amounts ?? null, price: info.price ?? null
+    }
+  });
+}
+
+/**
+ * Show a notification sent with `notifyOwners`, if it is meant for this user.
+ * @param {object} data
+ */
+function onNotify(data) {
+  if ( !Array.isArray(data?.users) || !data.users.includes(game.user.id) ) return;
+  const info = data.info ?? {};
+  const named = name => (name ? { name: String(name) } : null);
+  const value = Number(info.price?.value);
+  const price = (Number.isFinite(value) && sys.isDenomination(info.price?.denomination))
+    ? { value, denomination: info.price.denomination } : null;
+  const amounts = {};
+  for ( const [k, v] of Object.entries(info.amounts ?? {}) ) if ( Number(v) > 0 ) amounts[k] = Math.round(Number(v));
+  const kind = ["item", "currency", "grant", "buy", "sell"].includes(info.kind) ? info.kind : "item";
+  if ( (kind !== "currency") && !info.item ) return;
+  const summary = describe({
+    kind, take: !!info.take, source: named(info.source), target: named(info.target),
+    item: info.item ? { name: String(info.item), uuid: null } : null,
+    quantity: Math.max(1, Math.round(Number(info.quantity)) || 1), amounts, price
+  });
+  ui.notifications.info(summary.text);
+}
+
+/**
+ * Listen for the module's socket messages about transfers. Called in `setup`.
+ */
+export function registerTransferSocket() {
+  onBroadcast("notify", onNotify);
+  // The same user answered an offer in another session: close it here too
+  onBroadcast("offerAnswered", (data, { userId }) => {
+    if ( userId === game.user.id ) openOffers.get(data?.offerId)?.close();
+  });
 }

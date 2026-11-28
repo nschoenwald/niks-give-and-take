@@ -111,7 +111,8 @@ function onRenderCompendiumBrowser(app, element) {
 }
 
 /**
- * Dropping an owned item onto another actor's token opens the dialog with that actor selected. Must answer
+ * Dropping an owned item onto another actor's token opens the dialog with that actor selected. The GM can also drop
+ * an item from the Items sidebar, a compendium or the compendium browser onto a token to hand out a copy. Must answer
  * synchronously, so it only handles drops it can decide on right away.
  * @param {Canvas} canvas
  * @param {object} data
@@ -119,18 +120,45 @@ function onRenderCompendiumBrowser(app, element) {
  */
 function onDropCanvasData(canvas, data) {
   if ( (data.type !== "Item") || !data.uuid || !getSetting("tokenDrop") ) return;
-  const item = fromUuidSync(data.uuid);
-  const source = item?.actor;
-  if ( !source || !sys.isGiveable(item) ) return;
+  // Items inside a compendium actor can't be read synchronously; those drops are left alone
+  let item;
+  try {
+    item = fromUuidSync(data.uuid, { strict: false });
+  } catch(err) {
+    return;
+  }
+  if ( !item ) return;
+  const source = item.actor ?? null;
+  if ( source ? !sys.isGiveable(item) : !grantableDrop(item, data.uuid) ) return;
 
   const token = canvas.tokens.placeables
     .filter(tk => tk.visible && tk.actor && !sameActor(tk.actor, source) && tk.bounds.contains(data.x, data.y))
     .sort((a, b) => (a.document.sort ?? 0) - (b.document.sort ?? 0))
     .at(-1);
-  if ( !token || !isAllowedTarget(source, token.actor) ) return;
+  if ( !token ) return;
 
-  openItemDialog(item, { target: token.actor });
+  if ( source ) {
+    if ( !isAllowedTarget(source, token.actor) ) return;
+    openItemDialog(item, { target: token.actor });
+    return false;
+  }
+  if ( !sys.canHoldItems(token.actor) ) return;
+  // A compendium entry is only an index entry here: load the item first
+  fromUuid(data.uuid).then(doc => {
+    if ( doc instanceof Item ) openItemDialog(doc, { target: token.actor });
+  });
   return false;
+}
+
+/**
+ * @param {Item|object} item  An item, or a compendium index entry.
+ * @param {string} uuid
+ * @returns {boolean}  Whether a dropped sidebar or compendium item is one the GM can hand out.
+ */
+function grantableDrop(item, uuid) {
+  if ( !game.user.isGM || item.parent ) return false;
+  if ( foundry.utils.parseUuid(uuid)?.embedded?.length ) return false;
+  return sys.isPhysicalType(item.type);
 }
 
 /**

@@ -38,7 +38,7 @@ There are two ways to give an item:
 - **Context menu**: right-click an item in the inventory and choose **Give to…**.
 - **Drop onto a token**: drag an item from your sheet onto another character's token on the canvas. The give dialog opens with that character already selected. Players can turn this off for themselves.
 
-The dialog lists everyone you can give to: the primary party actor and the party's members (or all player characters, if the GM sets it that way). Any other group one of your characters belongs to is listed too. The GM sees every group actor in the world. For stacks, a slider picks how many change hands; the rest stays with you.
+The dialog lists everyone you can give to: the primary party actor and the party's members (or all player characters, if the GM sets it that way). Any other group one of your characters belongs to is listed too. The GM sees every group actor in the world. The **Give** button stays greyed out until you pick a recipient. For stacks, a slider picks how many change hands (it starts at 1); the rest stays with you.
 
 What happens to the item:
 
@@ -55,7 +55,7 @@ With **[Nik's Tiny Change Logs](https://github.com/nschoenwald/niks-tiny-changel
 
 ## 🎁 Handing Out Items (GM)
 
-The GM can hand out loot straight from the **Items sidebar**, an **item compendium** or D&D 5e's **compendium browser**: right-click a physical item and choose **Give to…**. Pick the recipient (any group actor in the world, the party's members or any player character) and how many. The recipient gets a copy; the item in the sidebar or compendium stays where it is. The copy stacks onto a matching item the recipient already has, containers come with their contents, and the chat message reads e.g. *"Bren received 3× Potion of Healing."*
+The GM can hand out loot straight from the **Items sidebar**, an **item compendium** or D&D 5e's **compendium browser**: right-click a physical item and choose **Give to…**. Pick the recipient (any group actor in the world, the party's members or any player character) and how many. The recipient gets a copy; the item in the sidebar or compendium stays where it is. The GM can also **drag** such an item onto any token on the canvas, NPCs included, to open the dialog with that actor selected. The copy stacks onto a matching item the recipient already has, containers come with their contents, and the chat message reads e.g. *"Bren received 3× Potion of Healing."*
 
 Players don't see this option, since it creates new items.
 
@@ -70,7 +70,7 @@ Players who can see the party's group actor (at least **Observer** access) can t
 - **Items**: right-click an item on the group sheet and choose **Take…**, or drag it onto your own token.
 - **Money**: choose **Take Money** in the group sheet's header menu.
 
-Giving to the party works like giving to a character: it's always in the recipient list. Neither giving to the party nor taking from it waits for another player's answer.
+Giving to the party works like giving to a character: it's always in the recipient list. Neither giving to the party nor taking from it waits for another player's answer. Your own character is preselected when you take. While a GM is online, transfers with a group always go through the GM, so two players can't grab the last potion at the same moment.
 
 ## 🛒 Buying
 
@@ -79,12 +79,12 @@ Right-click an item and choose **Buy…** to buy it for its price. This works on
 - **Other actors' sheets**: any character, NPC or group whose sheet you can see (at least **Observer** access) but don't own, including other players' characters. The item moves to the buyer and the money goes to the seller.
 - **The Items sidebar, item compendiums and D&D 5e's compendium browser**: the buyer gets a copy and the money is simply spent.
 
-Pick who buys it (one of your characters, or a group one of your characters belongs to, which then pays from its own funds) and, for stacks, how many. The dialog shows the price per item and the total. Players can't buy unidentified items or items without a price, and don't see Buy… on them.
+Pick who buys it (one of your characters, which is preselected, or a group one of your characters belongs to, which then pays from its own funds) and, for stacks, how many. The dialog shows the item's listed price and what it is for (e.g. *"Listed price: 1 gp for 20"*), the price per item and the total. Players can't buy unidentified items or items without a price, and don't see Buy… on them.
 
 How the price is worked out: like in D&D 5e, an item's **Price** is for the item as listed, not for each one. *Arrows* with a quantity of 20 and a price of 1 gp cost 0.05 gp each.
 
 - **Sidebar and compendium items**: the price is for their own quantity, and the dialog starts with that many (20 arrows for 1 gp). You can buy more or fewer.
-- **Items on a sheet**: the price is for the quantity of the sidebar or compendium item they came from, so a merchant's 60 arrows still sell for 0.05 gp each. Items that didn't come from one are priced per item.
+- **Items on a sheet**: the price is for the quantity of the sidebar or compendium item they came from, so a merchant's 60 arrows still sell for 0.05 gp each. Copies bought or handed out with this module remember that quantity, so their price stays right even if the compendium is gone later. Items with no known origin are priced per item, and the dialog says so (*"taken as the price of one"*), so the GM can correct the price.
 - **Containers** cost their own price plus everything inside them.
 
 The buyer pays from their coins and gets change, the way D&D 5e's own currency handling does it (paying 5 sp with only gold takes 1 gp and gives 5 sp back). If they can't afford it, nothing happens. The seller receives the price in the item's own coin, or in smaller coins for fractions (0.5 gp → 5 sp). The chat message reads e.g. *"Bren bought 2× Potion of Healing from Mira the Merchant for 100 gp."*
@@ -100,11 +100,11 @@ The buyer pays from their coins and gets change, the way D&D 5e's own currency h
 
 Selling is for player characters and the party: right-click an item on a character or group sheet and choose **Sell…**. Players can sell from their own characters, and from groups one of their characters belongs to when **Taking from the Party** is on.
 
-Pick how many (for stacks) and the price:
+Pick how many (for stacks; it starts at 1) and the price. The dialog shows the item's listed price and what it is for:
 
 - **Half price** (default): half of what the item is worth, worked out the same way as for buying (per item, containers with their contents).
 - **Full price**: the default for **gemstones, art objects, trade goods and treasure** (loot of those kinds).
-- **Custom price**: any total.
+- **Custom price**: any total. A player selling an item of a group they don't own (the party's loot) needs the GM's approval for more than the full price; without a GM online, that isn't possible.
 
 The seller gets the money and the item is gone from the sheet. It isn't lost: a copy goes into the **Sold Items** world compendium, in a folder named after the seller, so the GM can see what was sold and bring it back. The compendium is created on the first sale. The chat message reads e.g. *"Aria sold Silver Ring for 12.5 gp."* and links to the copy in the compendium.
 
@@ -122,7 +122,9 @@ The GM picks who has to agree before something changes hands between two charact
 | **The recipient's player** | The recipient's player gets a dialog to accept or decline. If they're offline, the GM answers instead. Giving to a character you own yourself needs no answer. |
 | **The GM** | The GM accepts or declines every give, take, purchase and sale by a player. |
 
-Unanswered requests close after a minute, and nothing is transferred. The GM never needs approval.
+The request shows who wants what, and the item's description can be unfolded before answering (unidentified items show only their unidentified description). A countdown shows how long it stays open: unanswered requests close after a minute, and nothing is transferred. The player who asked sees a "Waiting for …" notification until the answer comes. The GM never needs approval.
+
+If the GM (or a player) is signed in on several tabs or computers, a request shows in all of them and closes everywhere once answered in one. Transfers still happen only once.
 
 ## ↩️ Undo (GM)
 
@@ -132,7 +134,7 @@ Every transfer's chat message has a small **undo** button (↺) that only the GM
 - Money goes back too: a purchase refunds the buyer exactly (including taking back the change) and takes the price back from the seller.
 - The message stays in the log, struck through, with *"Undone by …"*.
 
-Undo is refused, and nothing changes, if things have moved on since: the recipient no longer has all of the item (used, passed on or sold), or someone no longer has the money. Approval, distance and combat rules don't apply to an undo. Transfers made with chat messages turned off, or before version 14.4.0, can't be undone.
+Undo is refused, and nothing changes, if things have moved on since: the recipient no longer has all of the item (used, passed on or sold), or someone no longer has the money. Money that was broken into other coins in the meantime is fine: undo takes it back from the coins there are, with change. Approval, distance and combat rules don't apply to an undo. Transfers made with chat messages turned off, or before version 14.4.0, can't be undone.
 
 ## ⚙️ Settings
 
@@ -148,8 +150,8 @@ All settings are in Foundry's **Configure Settings** window, under **Nik's Give 
 | **Money Transfers** | On | Turns giving and taking money on or off. |
 | **Maximum Distance** | 0 (off) | How close two characters' tokens must be on the current scene, in grid units. Doesn't apply to the party actor or to the GM. |
 | **During Combat** | Allow | Or allow with a reminder in the chat message that handing over an item uses the object interaction, or block transfers while one of the two characters is in combat. Doesn't apply to the party actor or to the GM. |
-| **Chat Messages** | Everyone sees them | Or only the players involved and the GM, or off. With messages off, the player who asked gets a notification instead. |
-| **Give by Dropping onto a Token** | On (per player) | Each player can turn off the token drop for themselves. |
+| **Chat Messages** | Everyone sees them | Or only the players involved and the GM, or off. With messages off, the player who asked gets a notification instead, and so do the other players of a character that receives something or that something is bought from. |
+| **Give by Dropping onto a Token** | On (per player) | Each player can turn off the token drop for themselves. For the GM, it also covers dropping Items sidebar and compendium items onto tokens. |
 
 ## 🧩 For Module Developers
 

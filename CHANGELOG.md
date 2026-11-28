@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [14.6.0] - 2026-11-28
+
+### Added
+- **Hand Out by Dropping (GM)**: The GM can drag an item from the Items sidebar, a compendium or the compendium browser onto any token, including NPCs, to hand out a copy.
+- **Item Details in Requests**: When you're asked to accept an item or approve a transfer, you can unfold the item's description before you answer. Unidentified items show only their unidentified description. A countdown shows how long the request stays open.
+- **Listed Price in Dialogs**: The buy and sell dialogs show the item's listed price and what it is for, e.g. "Listed price: 1 gp for 20". If it's unknown how many items the price is for, the dialog says it is taken as the price of one, so the GM can correct it.
+- **Notifications with Chat Messages Off**: With chat messages turned off, the other players of a character also get a notification when it receives an item or money, or when something is bought from it.
+
+### Changed
+- **Custom Sale Prices for Groups**: A player selling an item of a group they don't own (for example the party's loot) needs the GM's approval for a custom price above the full price. Before, any amount could be put into the party's funds this way.
+- **Remembered Prices**: Items bought or handed out from the Items sidebar or a compendium remember how many items their price is for, so they keep the right price later, even if the compendium is no longer available.
+- **Choosing a Recipient**: The Give, Take, Buy and money buttons stay greyed out until a recipient is chosen, so the dialog no longer closes without one. Taking and buying preselect your own character.
+- **Quantity**: The give, take and sell dialogs now start at 1 for stacks instead of the whole stack.
+- **Waiting for an Answer**: The "Waiting for … to accept" notification stays on screen until the answer arrives.
+- **Party Transfers Through the GM**: When a GM is online, giving to and taking from a group always goes through the GM, even if you own the group, so two players can't take the last item at the same moment.
+- **Undo with Change**: Undo now also works when the money was broken into other coins in the meantime, as long as the character still has enough in total.
+
+### Fixed
+- **GM Signed in Twice**: If the GM was connected in two browser tabs or on two computers, every request was carried out twice, which could duplicate items, money and chat messages. Requests now run only once, and an approval request shows in every tab and closes in all of them once answered.
+- **Failed Transfers**: If a transfer fails partway, everything that already changed is put back, so nobody ends up with an item or money twice.
+
 ## [14.5.0] - 2026-11-14
 
 ### Changed
