@@ -4,6 +4,8 @@
 [![D&D 5e](https://img.shields.io/badge/D%26D%205e-6.0.6%2B-red.svg)](https://github.com/foundryvtt/dnd5e)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Latest Release](https://img.shields.io/github/v/release/nschoenwald/niks-give-and-take?color=purple)](https://github.com/nschoenwald/niks-give-and-take/releases/latest)
+[![Latest Downloads](https://img.shields.io/github/downloads/nschoenwald/niks-give-and-take/latest/module.zip?label=latest%20downloads)](https://github.com/nschoenwald/niks-give-and-take/releases/latest)
+[![Total Downloads](https://img.shields.io/github/downloads/nschoenwald/niks-give-and-take/module.zip?label=total%20downloads)](https://github.com/nschoenwald/niks-give-and-take/releases)
 
 Lets players hand items and money to other characters and to the party, take them from the party's shared stash, buy items for their price and sell loot, for **Foundry VTT (v14)** and **D&D 5e**. Players don't need to own the other character: the GM's client does the transfer in the background.
 
