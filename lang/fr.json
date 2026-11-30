@@ -1,0 +1,190 @@
+{
+  "NGT": {
+    "GM": "le MJ",
+    "Quantity": "{quantity}× {name}",
+    "Menu": {
+      "Give": "Donner à…",
+      "Take": "Prendre…",
+      "GiveCurrency": "Donner de l'argent",
+      "TakeCurrency": "Prendre de l'argent",
+      "Buy": "Acheter…",
+      "Sell": "Vendre…"
+    },
+    "Dialog": {
+      "Give": "Donner",
+      "Take": "Prendre",
+      "Cancel": "Annuler",
+      "GiveTo": "Donner à",
+      "TakeFor": "Prendre pour",
+      "GiveItemTitle": "Donner {name}",
+      "TakeItemTitle": "Prendre {name}",
+      "GiveCurrencyTitle": "Donner de l'argent : {name}",
+      "TakeCurrencyTitle": "Prendre de l'argent : {name}",
+      "Quantity": "Quantité",
+      "Owned": "{quantity} dans la pile",
+      "Contents": "Contenant avec {count} objets à l'intérieur, qui suivent",
+      "Amount": "Montant",
+      "Available": "Disponible",
+      "Buy": "Acheter",
+      "BuyFor": "Acheter pour",
+      "BuyItemTitle": "Acheter {name}",
+      "SoldBy": "Vendu par {name}",
+      "Price": "Prix",
+      "UnitPrice": "Prix unitaire",
+      "Total": "Total",
+      "Sell": "Vendre",
+      "SellItemTitle": "Vendre {name}",
+      "SalePrice": "Prix",
+      "HalfPrice": "Moitié prix",
+      "FullPrice": "Plein prix",
+      "CustomPrice": "Prix personnalisé"
+    },
+    "Offer": {
+      "Title": {
+        "Recipient": "Objet proposé",
+        "GM": "Approuver le transfert",
+        "Seller": "Demande d'achat"
+      },
+      "Recipient": "{source} veut vous donner {what}.",
+      "GM": {
+        "Give": "{user} veut que {source} donne {what} à {target}.",
+        "Take": "{user} veut que {target} prenne {what} à {source}.",
+        "Buy": "{user} veut que {target} achète {what} à {source} pour {price}.",
+        "BuyNoSeller": "{user} veut que {target} achète {what} pour {price}.",
+        "Sell": "{user} veut que {source} vende {what} pour {price}."
+      },
+      "Accept": "Accepter",
+      "Decline": "Refuser",
+      "Seller": "{target} veut acheter {what} à {source} pour {price}."
+    },
+    "Chat": {
+      "Gave": "{source} a donné {what} à {target}.",
+      "Took": "{target} a pris {what} à {source}.",
+      "Received": "{target} a reçu {what}.",
+      "CombatReminder": "En combat : cela utilise l'interaction avec un objet de {name}.",
+      "Bought": "{target} a acheté {what} à {source} pour {price}.",
+      "BoughtNoSeller": "{target} a acheté {what} pour {price}.",
+      "Sold": "{source} a vendu {what} pour {price}."
+    },
+    "Notify": {
+      "Waiting": {
+        "Recipient": "En attente de l'acceptation de {name}…",
+        "GM": "En attente de l'approbation de {name}…",
+        "Seller": "En attente de l'accord de {name} pour la vente…"
+      },
+      "Declined": "{name} a refusé.",
+      "Expired": "Pas de réponse de {name}. Rien n'a été transféré."
+    },
+    "Error": {
+      "Missing": "L'objet ou l'un des personnages n'existe plus.",
+      "SameActor": "Vous ne pouvez pas donner quelque chose au même personnage.",
+      "NotAllowed": "Vous ne pouvez pas transférer à ce personnage.",
+      "NotGiveable": "Cet objet ne peut pas être remis.",
+      "QuantityChanged": "La quantité a changé entre-temps. Veuillez réessayer.",
+      "CurrencyDisabled": "Le MJ a désactivé les transferts d'argent.",
+      "NoCurrency": "L'un des personnages ne peut pas détenir d'argent.",
+      "InvalidAmount": "Saisissez un montant à transférer.",
+      "InvalidQuantity": "Saisissez une quantité d'au moins 1.",
+      "NotEnoughCurrency": "Il n'y a pas assez d'argent à transférer.",
+      "NoMoney": "{name} n'a pas d'argent.",
+      "NoTokens": "Les deux personnages doivent avoir un token sur la scène actuelle.",
+      "TooFar": "Les personnages sont trop éloignés (au maximum {distance} {units}).",
+      "InCombat": "Les objets et l'argent ne peuvent pas changer de mains pendant un combat.",
+      "NoGM": "Un MJ doit être connecté pour cela.",
+      "NoQueryPermission": "Votre rôle d'utilisateur n'a pas le droit d'envoyer des demandes au MJ. Le MJ peut modifier la permission « Interroger les utilisateurs ».",
+      "NoTargets": "Il n'y a personne à qui transférer.",
+      "PickTarget": "Choisissez qui le reçoit.",
+      "NoBuyers": "Aucun de vos personnages ne peut acheter ceci.",
+      "PickBuyer": "Choisissez qui l'achète.",
+      "NoPrice": "Cet objet n'a pas de prix, il ne peut donc pas être acheté.",
+      "CantAfford": "{name} n'a pas les moyens de payer {price}.",
+      "InvalidPrice": "Saisissez un prix de 0 ou plus.",
+      "BuyingDisabled": "Le MJ a désactivé les achats depuis cet endroit.",
+      "Unidentified": "Les objets non identifiés ne peuvent pas être achetés.",
+      "SellingDisabled": "Vous ne pouvez pas vendre les objets de ce personnage.",
+      "PackLocked": "Le compendium « {name} » est verrouillé. Le MJ doit d'abord le déverrouiller."
+    },
+    "Settings": {
+      "ApprovalMode": {
+        "Name": "Approbation",
+        "Hint": "Qui doit donner son accord lorsqu'un joueur donne quelque chose à un autre personnage. Donner au groupe et prendre au groupe ne nécessitent jamais la réponse du destinataire.",
+        "Choices": {
+          "instant": "Personne : les transferts ont lieu immédiatement",
+          "recipient": "Le joueur du destinataire (le MJ répond s'il est hors ligne)",
+          "gm": "Le MJ, pour chaque don, prise, achat et vente"
+        }
+      },
+      "GiveTargets": {
+        "Name": "Les joueurs peuvent donner à",
+        "Hint": "L'acteur du groupe principal est toujours un destinataire. Sans groupe principal, les joueurs peuvent donner à tous les personnages joueurs.",
+        "Choices": {
+          "party": "Membres du groupe principal",
+          "players": "Tous les personnages joueurs et membres du groupe"
+        }
+      },
+      "AllowTake": {
+        "Name": "Prendre au groupe",
+        "Hint": "Les joueurs peuvent prendre des objets et de l'argent d'un acteur de groupe qu'ils peuvent consulter pour les donner à un personnage qu'ils possèdent."
+      },
+      "AllowCurrency": {
+        "Name": "Transferts d'argent",
+        "Hint": "Les joueurs peuvent donner de l'argent aux autres et prendre de l'argent au groupe."
+      },
+      "MaxDistance": {
+        "Name": "Distance maximale",
+        "Hint": "À quelle distance les tokens de deux personnages doivent se trouver sur la scène actuelle pour se remettre quelque chose, dans les unités de grille de la scène. 0 désactive cette limite. Ne s'applique ni à l'acteur du groupe ni au MJ."
+      },
+      "CombatRule": {
+        "Name": "Pendant un combat",
+        "Hint": "S'applique lorsque l'un des deux personnages participe à un combat commencé. Ne s'applique ni à l'acteur du groupe ni au MJ.",
+        "Choices": {
+          "allow": "Autoriser",
+          "remind": "Autoriser, en rappelant que cela utilise l'interaction avec un objet",
+          "block": "Bloquer"
+        }
+      },
+      "ChatMessages": {
+        "Name": "Messages de chat",
+        "Hint": "Publie un message dans le chat pour chaque transfert.",
+        "Choices": {
+          "public": "Tout le monde les voit",
+          "whisper": "Seulement les joueurs concernés et le MJ",
+          "off": "Désactivés"
+        }
+      },
+      "TokenDrop": {
+        "Name": "Donner en déposant sur un token"
+      },
+      "Buying": {
+        "Name": "Achats",
+        "Hint": "Les joueurs peuvent utiliser « Acheter… » dans le menu d'un objet pour l'acheter et payer son prix. Depuis un personnage, un PNJ ou un groupe dont ils peuvent voir la fiche, l'argent va au vendeur ; acheter au personnage d'un autre joueur nécessite l'accord de ce joueur. Les copies d'objets de l'onglet Objets et des compendiums coûtent simplement l'argent. Le MJ peut toujours acheter pour n'importe qui.",
+        "Choices": {
+          "off": "Désactivés",
+          "actors": "Auprès des personnages, PNJ et groupes",
+          "all": "Aussi depuis l'onglet Objets et les compendiums"
+        }
+      },
+      "AllowSelling": {
+        "Name": "Ventes"
+      }
+    },
+    "Undo": {
+      "Button": "Annuler ce transfert",
+      "Title": "Annuler le transfert",
+      "Confirm": "Annuler ce transfert ? Les objets et l'argent retournent d'où ils venaient.",
+      "Done": "Annulé par {name}.",
+      "Error": {
+        "Missing": "Annulation impossible : l'objet ou l'un des personnages n'existe plus.",
+        "ItemChanged": "Annulation impossible : {name} n'a plus la totalité de l'objet (il a été utilisé, déplacé ou vendu depuis).",
+        "MoneySpent": "Annulation impossible : {name} n'a plus l'argent.",
+        "NotAllowed": "Annulation impossible : ce message concerne des personnages que son joueur ne possède pas.",
+        "AlreadyUndone": "Ce transfert a déjà été annulé.",
+        "Failed": "L'annulation a échoué en cours de route. Consultez la console (F12) pour plus de détails.",
+        "PackLocked": "Annulation impossible : le compendium « {name} » est verrouillé."
+      }
+    },
+    "Sell": {
+      "Compendium": "Objets vendus"
+    }
+  }
+}

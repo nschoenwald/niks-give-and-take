@@ -172,6 +172,10 @@ The hook `niks-give-and-take.undone` fires on the GM's client after an undo, wit
 
 The hook `niks-give-and-take.transferred` fires on the client that performed a transfer, with `{kind, source, target, item, quantity, amounts, price, user}`. `item` is the item on the recipient. `kind` is `"item"`, `"currency"`, `"grant"` (a GM handed out a sidebar or compendium item; `source` is `null`) `"buy"` (`target` bought the item from `source`, or from the sidebar or a compendium when `source` is `null`; `price` is `{value, denomination}`) or `"sell"` (`source` sold the item; `target` is `null`, `item` is the copy in the Sold Items compendium, or `null` when a player sold without a GM and no copy was kept).
 
+## 🌐 Languages
+
+🇬🇧 English · 🇩🇪 Deutsch · 🇫🇷 Français (thanks Kameleau)
+
 ## 📦 Installation
 
 ### Via Foundry VTT Package Browser
