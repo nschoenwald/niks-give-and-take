@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [14.7.1] - 2026-11-30
+
+- Verified with Foundry 14.371. Nothing else changes.
+
 ## [14.7.0] - 2026-11-30
 
 - French translation: The module is now available in French, reviewed by Kameleau. Thank you!
