@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [14.7.2] - 2026-12-06
+
+- French translation: 12 more strings reviewed by Kameleau, including listed prices and the offer countdown. Thank you!
+
 ## [14.7.1] - 2026-11-30
 
 - Verified with Foundry 14.371. Nothing else changes.

@@ -37,7 +37,11 @@
       "SalePrice": "Prix",
       "HalfPrice": "Moitié prix",
       "FullPrice": "Plein prix",
-      "CustomPrice": "Prix personnalisé"
+      "CustomPrice": "Prix personnalisé",
+      "ListedBundle": "Prix affiché : {price} pour {count}",
+      "ListedEach": "Prix affiché : {price} l'unité",
+      "ListedAssumed": "Prix affiché : {price}, considéré comme le prix d'une unité (taille du lot inconnue)",
+      "CustomPriceLimit": "Un prix personnalisé supérieur au prix plein nécessite l'approbation du MJ."
     },
     "Offer": {
       "Title": {
@@ -51,8 +55,11 @@
         "Take": "{user} veut que {target} prenne {what} à {source}.",
         "Buy": "{user} veut que {target} achète {what} à {source} pour {price}.",
         "BuyNoSeller": "{user} veut que {target} achète {what} pour {price}.",
-        "Sell": "{user} veut que {source} vende {what} pour {price}."
+        "Sell": "{user} veut que {source} vende {what} pour {price}.",
+        "SellAbove": "{user} veut que {source} vende {what} pour {price}, plus que son prix plein de {full}."
       },
+      "Countdown": "Se ferme d'elle-même dans {seconds} s sans réponse.",
+      "Details": "Description de l'objet",
       "Accept": "Accepter",
       "Decline": "Refuser",
       "Seller": "{target} veut acheter {what} à {source} pour {price}."
@@ -94,6 +101,7 @@
       "NoQueryPermission": "Votre rôle d'utilisateur n'a pas le droit d'envoyer des demandes au MJ. Le MJ peut modifier la permission « Interroger les utilisateurs ».",
       "NoTargets": "Il n'y a personne à qui transférer.",
       "PickTarget": "Choisissez qui le reçoit.",
+      "Failed": "Le transfert a échoué et aucune modification n'a été apportée. Consultez la console (F12) pour plus de détails.",
       "NoBuyers": "Aucun de vos personnages ne peut acheter ceci.",
       "PickBuyer": "Choisissez qui l'achète.",
       "NoPrice": "Cet objet n'a pas de prix, il ne peut donc pas être acheté.",
@@ -102,7 +110,9 @@
       "BuyingDisabled": "Le MJ a désactivé les achats depuis cet endroit.",
       "Unidentified": "Les objets non identifiés ne peuvent pas être achetés.",
       "SellingDisabled": "Vous ne pouvez pas vendre les objets de ce personnage.",
-      "PackLocked": "Le compendium « {name} » est verrouillé. Le MJ doit d'abord le déverrouiller."
+      "PackLocked": "Le compendium « {name} » est verrouillé. Le MJ doit d'abord le déverrouiller.",
+      "PriceNeedsGM": "Un prix supérieur au prix plein ({price}) nécessite qu'un MJ soit connecté pour l'approuver.",
+      "PriceChanged": "Le prix a changé entre-temps. Veuillez réessayer."
     },
     "Settings": {
       "ApprovalMode": {
@@ -153,7 +163,8 @@
         }
       },
       "TokenDrop": {
-        "Name": "Donner en déposant sur un token"
+        "Name": "Donner en déposant sur un token",
+        "Hint": "Déposer l'un de vos objets sur le Token d'un autre personnage ouvre la fenêtre de don. Pour le MJ, déposer un objet depuis la barre latérale des Objets ou un compendium sur n'importe quel Token en remet une copie."
       },
       "Buying": {
         "Name": "Achats",
@@ -165,7 +176,8 @@
         }
       },
       "AllowSelling": {
-        "Name": "Ventes"
+        "Name": "Ventes",
+        "Hint": "Les joueurs peuvent vendre les objets de leurs personnages, ainsi que ceux des groupes auxquels ils appartiennent lorsque le prélèvement sur le groupe est autorisé, via l'option « Vendre… » dans le menu de l'objet. L'objet est placé dans le compendium mondial « Objets vendus » (un dossier par vendeur) et le vendeur reçoit l'argent : la moitié du prix par défaut, le prix plein pour les pierres précieuses, les objets d'art, les marchandises commerciales et les trésors, ou un prix personnalisé. En l'absence d'un MJ en ligne, les joueurs peuvent vendre depuis les personnages et les groupes qu'ils possèdent ; la copie n'est alors conservée que si les joueurs disposent d'un accès Propriétaire au compendium. Les joueurs qui vendent un objet d'un groupe qu'ils ne possèdent pas ont besoin de l'approbation du MJ pour un prix personnalisé supérieur au prix plein."
       }
     },
     "Undo": {
