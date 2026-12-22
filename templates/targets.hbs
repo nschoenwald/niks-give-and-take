@@ -6,7 +6,7 @@
       <input type="radio" name="target" value="{{uuid}}" {{checked checked}}>
       <img src="{{img}}" alt="">
       <span class="ngt-target-name">{{name}}</span>
-      {{#if group}}<i class="fa-solid fa-users" inert></i>{{/if}}
+      {{#if typeIcon}}<i class="ngt-target-type fa-solid {{typeIcon}}" inert></i>{{/if}}
     </label>
     {{/each}}
   </div>

@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [14.8.0] - 2026-12-22
+
+Requires Foundry VTT 14.371 and D&D 5e 6.1.2 or newer.
+
+### Added
+- **Vehicles**: Vehicles can now give, receive, buy and sell items and money. Vehicles that belong to a player are listed as recipients; the GM also sees those with a token on the current scene.
+
+### Changed
+- **All or Nothing**: A transfer or undo is now saved in one go. If the system or another module prevents a part of it, nothing changes, so items and money can't get lost or doubled.
+- **Coins in Containers**: Coins inside a bought or sold container aren't part of the deal anymore. They stay with the seller, and the dialog and the chat message say so. Before, a sold pouch took its coins with it.
+- **Rounding**: Purchases are rounded up and sales rounded down to whole copper pieces, so selling cheap items one by one no longer brings more than selling them together.
+- **Dialogs**: The button stays greyed out until all numbers are valid, so the dialog no longer closes and forgets what you entered.
+- **Undo**: Undo is available for 30 days. After that, messages drop the item copies they kept for it, which keeps the chat log small.
+- **Price Changes**: If a price changes while someone is asked for approval, nothing is bought or sold.
+
+### Fixed
+- **Buying without Small Change**: Buying e.g. 10 arrows for 5 sp failed with "can't afford" when the buyer only had gold, and could cost too much when they paid with platinum.
+- **Sold Items**: Items sold by players with a GM online are now kept in the Sold Items compendium. Before, only the GM's own sales were.
+- **Undo with Containers**: Undo no longer brings back things from a container that the recipient has already used or passed on, and can't happen twice after an error.
+- **Waiting for the GM**: If the GM's connection drops, the player gets a message instead of waiting forever.
+- **Whispered Messages**: A player who buys or sells for a group they don't own now also sees the message.
+- **Tokens of the Same Creature**: Two tokens of the same creature can now trade with each other, and dropping an item onto a token gives it to that token.
+- **Maximum Distance**: Large creatures standing next to each other no longer count as too far apart.
+- **Buying Containers**: Players now see "Buy…" on a container without a price of its own when its contents have one.
+
 ## [14.7.2] - 2026-12-06
 
 - French translation: 12 more strings reviewed by Kameleau, including listed prices and the offer countdown. Thank you!

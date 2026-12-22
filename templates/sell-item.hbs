@@ -6,6 +6,7 @@
       {{#if basis}}<span class="ngt-meta">{{basis}}</span>{{/if}}
       {{#if item.stack}}<span class="ngt-meta">{{item.stack}}</span>{{/if}}
       {{#if contents}}<span class="ngt-meta">{{contents}}</span>{{/if}}
+      {{#if coins}}<span class="ngt-meta">{{coins}}</span>{{/if}}
     </div>
   </header>
 
@@ -14,7 +15,7 @@
     <label>{{localize "NGT.Dialog.Quantity"}}</label>
     <div class="form-fields">
       <input type="range" data-quantity min="1" max="{{quantity.max}}" step="1" value="{{quantity.value}}">
-      <input type="number" name="quantity" data-quantity min="1" max="{{quantity.max}}" step="1" value="{{quantity.value}}">
+      <input type="number" name="quantity" data-quantity required min="1" max="{{quantity.max}}" step="1" value="{{quantity.value}}">
     </div>
   </div>
   {{/if}}

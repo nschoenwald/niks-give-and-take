@@ -27,6 +27,15 @@ export const OPERATION_OPTIONS = Object.freeze({ niksTinyChangelogs: Object.free
 /** How long a recipient or the GM has to answer an offer, in milliseconds. */
 export const OFFER_TIMEOUT = 60_000;
 
+/** How long a player waits for the GM's client: long enough for an offer to be answered, plus the transfer itself. */
+export const REQUEST_TIMEOUT = OFFER_TIMEOUT + 60_000;
+
+/** How long a transfer can be undone, in milliseconds. Older chat messages drop what they stored for it. */
+export const UNDO_MAX_AGE = 30 * 24 * 60 * 60_000;
+
+/** The world compendium sold items are kept in (`world.<name>`). Created on the first sale. */
+export const SOLD_PACK_NAME = "ngt-sold-items";
+
 /** Path prefix of the module's templates. */
 export const TEMPLATE_PATH = `modules/${MODULE_ID}/templates`;
 

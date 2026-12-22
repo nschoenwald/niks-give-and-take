@@ -150,7 +150,7 @@
   font-weight: bold;
 }
 
-.ngt-dialog .ngt-target .fa-users {
+.ngt-dialog .ngt-target .ngt-target-type {
   color: var(--ngt-muted);
 }
 

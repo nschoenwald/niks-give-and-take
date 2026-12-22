@@ -18,13 +18,14 @@ function can(actor, user, level) {
 
 /**
  * Two actors are the same when they share a UUID, or when one is an unlinked token copy of the other's base actor.
+ * Two unlinked tokens of the same base actor (two guards) are different actors.
  * @param {Actor} a
  * @param {Actor} b
  * @returns {boolean}
  */
 export function sameActor(a, b) {
   if ( !a || !b ) return false;
-  return (a.uuid === b.uuid) || (a.id === b.id);
+  return (a.uuid === b.uuid) || ((a.id === b.id) && (a.isToken !== b.isToken));
 }
 
 /**
@@ -48,11 +49,12 @@ export function playerOwners(actor) {
 
 /**
  * The actors the user may move items or money to from the given source.
- * - From a character or NPC the user owns: the primary party actor, and its members (setting "party") or all
- *   characters owned by players plus the party's members (setting "players").
- * - From a group the user owns: its members.
- * - From a group the user doesn't own (taking): the members the user owns, if taking is allowed and the user can see
- *   the group.
+ * - From a character, NPC or vehicle the user owns: the primary party actor, and its members (setting "party") or all
+ *   characters owned by players plus the party's members (setting "players"), and the available vehicles.
+ * - From a group the user owns: its members and the available vehicles.
+ * - From a group the user doesn't own (taking): the members and vehicles the user owns, if taking is allowed and the
+ *   user can see the group.
+ * - Vehicles are available when a player owns them. The GM also gets those with a token on the current scene.
  * - Groups: the GM gets every group actor in the world in all cases. A player giving from an actor they own (not
  *   taking) also gets the groups that one of their characters is a member of.
  * @param {Actor} source
@@ -66,13 +68,14 @@ export function getTargets(source, user=game.user) {
   if ( sys.isGroup(source) ) {
     const owner = can(source, user, "OWNER");
     const mayTake = getSetting("allowTake") && can(source, user, "OBSERVER");
-    for ( const member of sys.getGroupMembers(source) ) {
+    for ( const member of [...sys.getGroupMembers(source), ...vehicles(user)] ) {
       if ( owner || (mayTake && can(member, user, "OWNER")) ) targets.add(member);
     }
   }
 
   else if ( can(source, user, "OWNER") ) {
     partyPool(getSetting("giveTargets") === TARGETS.players).forEach(a => targets.add(a));
+    vehicles(user).forEach(a => targets.add(a));
   }
 
   if ( user.isGM ) worldGroups().forEach(a => targets.add(a));
@@ -108,6 +111,24 @@ function worldGroups() {
 }
 
 /**
+ * @returns {Actor[]}  The actors with a token on the scene this client views.
+ */
+function sceneActors() {
+  return Array.from(canvas?.scene?.tokens ?? []).map(token => token.actor).filter(a => a);
+}
+
+/**
+ * The vehicles things can be loaded onto: those a player owns and, for the GM, those on the current scene. Not every
+ * vehicle in the world, since those can be a long list of imported stat blocks.
+ * @param {User} user
+ * @returns {Actor[]}
+ */
+function vehicles(user) {
+  const owned = game.actors.filter(a => sys.isVehicle(a) && a.hasPlayerOwner);
+  return user.isGM ? owned.concat(sceneActors().filter(a => sys.isVehicle(a) && !owned.includes(a))) : owned;
+}
+
+/**
  * @param {User} user
  * @returns {Actor[]}  The world's group actors that have a member the user owns.
  */
@@ -127,7 +148,7 @@ function sortTargets(actors) {
 
 /**
  * Who the GM can hand out a copy of a sidebar or compendium item to: every group actor in the world, the primary
- * party's members and all player characters. Players can't, since that would create items.
+ * party's members, all player characters and the available vehicles. Players can't, since that would create items.
  * @param {User} [user]
  * @returns {Actor[]}
  */
@@ -135,6 +156,7 @@ export function getGrantTargets(user=game.user) {
   if ( !user.isGM ) return [];
   const pool = partyPool(true);
   worldGroups().forEach(a => pool.add(a));
+  vehicles(user).forEach(a => pool.add(a));
   return sortTargets(Array.from(pool).filter(a => sys.canHoldItems(a)));
 }
 
@@ -179,6 +201,48 @@ function tokensOf(actor, scene) {
 }
 
 /**
+ * The space a token takes up, as ranges between the centers of its outermost grid spaces (a single point for a token of
+ * one space).
+ * @param {TokenDocument} token
+ * @param {BaseGrid} grid
+ * @returns {Record<"x"|"y"|"elevation", [number, number]>}
+ */
+function tokenExtent(token, grid) {
+  const { width, height } = token.getSize();
+  const range = (start, size, space) => {
+    const inset = Math.min(size, space) / 2;
+    return [start + inset, start + size - inset];
+  };
+  return {
+    x: range(token.x, width, grid.sizeX),
+    y: range(token.y, height, grid.sizeY),
+    elevation: [token.elevation, token.elevation + (Math.max(0, (token.depth ?? 1) - 1) * grid.distance)]
+  };
+}
+
+/**
+ * Distance between the nearest spaces of two tokens, so creatures next to each other are 5 ft apart whatever their size.
+ * @param {TokenDocument} a
+ * @param {TokenDocument} b
+ * @param {BaseGrid} grid
+ * @returns {number}
+ */
+export function spaceDistance(a, b, grid) {
+  const extentA = tokenExtent(a, grid);
+  const extentB = tokenExtent(b, grid);
+  const from = {};
+  const to = {};
+  for ( const axis of ["x", "y", "elevation"] ) {
+    const [minA, maxA] = extentA[axis];
+    const [minB, maxB] = extentB[axis];
+    if ( maxA < minB ) [from[axis], to[axis]] = [maxA, minB];
+    else if ( maxB < minA ) [from[axis], to[axis]] = [minA, maxB];
+    else from[axis] = to[axis] = Math.max(minA, minB);
+  }
+  return grid.measurePath([from, to]).distance;
+}
+
+/**
  * Shortest distance between the two actors' tokens on the scene, or null if one of them has no token there.
  * @param {Actor} a
  * @param {Actor} b
@@ -187,16 +251,8 @@ function tokensOf(actor, scene) {
  */
 function tokenDistance(a, b, scene) {
   if ( !scene ) return null;
-  const tokensA = tokensOf(a, scene);
-  const tokensB = tokensOf(b, scene);
-  let best = null;
-  for ( const ta of tokensA ) {
-    for ( const tb of tokensB ) {
-      const { distance } = scene.grid.measurePath([ta.getCenterPoint(), tb.getCenterPoint()]);
-      if ( (best === null) || (distance < best) ) best = distance;
-    }
-  }
-  return best;
+  const distances = tokensOf(a, scene).flatMap(ta => tokensOf(b, scene).map(tb => spaceDistance(ta, tb, scene.grid)));
+  return distances.length ? Math.min(...distances) : null;
 }
 
 /**
@@ -205,6 +261,21 @@ function tokenDistance(a, b, scene) {
  */
 function inCombat(actor) {
   return game.combats.some(c => c.started && c.combatants.some(cb => cb.actor && sameActor(cb.actor, actor)));
+}
+
+/**
+ * Check how many of an actor's item change hands.
+ * @param {Item} item
+ * @param {number} quantity
+ * @returns {string|null}  Why not (a key below `NGT.Error.`), or null if it's fine.
+ */
+function quantityProblem(item, quantity) {
+  if ( !sys.isGiveable(item) ) return "NotGiveable";
+  const available = sys.getQuantity(item);
+  if ( !Number.isInteger(quantity) || (quantity < 1) || (quantity > available) ) return "QuantityChanged";
+  // Part of a stack would take a copy of the contents along and leave the originals behind
+  if ( (quantity < available) && sys.isFilled(item) ) return "ContainerWhole";
+  return null;
 }
 
 /**
@@ -229,9 +300,8 @@ export function checkTransfer({ kind, source, target, item, quantity, amounts, u
 
   if ( kind === "item" ) {
     if ( !item || (item.parent !== source) ) return fail("Missing");
-    if ( !sys.isGiveable(item) ) return fail("NotGiveable");
-    const available = sys.getQuantity(item);
-    if ( !Number.isInteger(quantity) || (quantity < 1) || (quantity > available) ) return fail("QuantityChanged");
+    const problem = quantityProblem(item, quantity);
+    if ( problem ) return fail(problem);
   }
 
   else if ( kind === "currency" ) {
@@ -253,7 +323,7 @@ export function checkTransfer({ kind, source, target, item, quantity, amounts, u
 }
 
 /**
- * Distance and combat rules. They only apply between two characters, not to a group's stash. The GM is exempt.
+ * Distance and combat rules. They apply between characters, NPCs and vehicles, not to a group's stash. The GM is exempt.
  * @param {object} config
  * @param {Actor} config.source
  * @param {Actor} config.target
@@ -306,16 +376,16 @@ export function canBuyFrom(source, user=game.user) {
 
 /**
  * Whether the user may sell items of this actor (into the "Sold Items" compendium, for money from nowhere). Selling is
- * meant for player characters and groups:
- * - The GM: any character or group.
- * - Players (setting "allowSelling"): characters and groups they own, and groups one of their characters is a member
+ * meant for player characters, groups and vehicles:
+ * - The GM: any character, group or vehicle.
+ * - Players (setting "allowSelling"): characters, groups and vehicles they own, and groups one of their characters is a member
  *   of when taking from groups is allowed.
  * @param {Actor} actor
  * @param {User} [user]
  * @returns {boolean}
  */
 export function canSellFrom(actor, user=game.user) {
-  if ( !(sys.isCharacter(actor) || sys.isGroup(actor)) || !sys.hasCurrency(actor) ) return false;
+  if ( !(sys.isCharacter(actor) || sys.isGroup(actor) || sys.isVehicle(actor)) || !sys.hasCurrency(actor) ) return false;
   if ( user.isGM ) return true;
   if ( !getSetting("allowSelling") ) return false;
   if ( can(actor, user, "OWNER") ) return true;
@@ -336,20 +406,20 @@ export const SALE_PRICE = { half: "half", full: "full", custom: "custom" };
  * @param {string} config.priceMode          A SALE_PRICE value.
  * @param {number|null} [config.customPrice] Total price for "custom", in the item's denomination.
  * @param {User} config.user
- * @returns {Promise<{ok: true, price: sys.Price, fullPrice: sys.Price, needsApproval: boolean}
+ * @returns {Promise<{ok: true, price: sys.Price, fullPrice: sys.Price, needsApproval: boolean,
+ *   coins: Record<string, number>}
  *   |{ok: false, reason: string, data?: object}>}
  */
 export async function checkSale({ source, item, quantity, priceMode, customPrice=null, user }) {
   const fail = (reason, data) => ({ ok: false, reason, data });
   if ( !source || !item || (item.parent !== source) ) return fail("Missing");
-  if ( !sys.isGiveable(item) ) return fail("NotGiveable");
-  if ( !Number.isInteger(quantity) || (quantity < 1) || (quantity > sys.getQuantity(item)) ) {
-    return fail("QuantityChanged");
-  }
+  const problem = quantityProblem(item, quantity);
+  if ( problem ) return fail(problem);
   if ( !canSellFrom(source, user) ) return fail("SellingDisabled");
   if ( !user.isGM && sys.isUnidentified(item) ) return fail("Unidentified");
 
-  const fullPrice = await sys.getPrice(item, quantity);
+  const exact = await sys.getPrice(item, quantity);
+  const fullPrice = sys.roundPrice(exact, "down");
   let price;
   let needsApproval = false;
   if ( priceMode === SALE_PRICE.custom ) {
@@ -357,16 +427,14 @@ export async function checkSale({ source, item, quantity, priceMode, customPrice
     if ( (customPrice === null) || (customPrice === "") || !Number.isFinite(value) || (value < 0) ) {
       return fail("InvalidPrice");
     }
-    price = { value, denomination: fullPrice.denomination };
-    needsApproval = !user.isGM && !can(source, user, "OWNER") && (value > fullPrice.value)
-      && !value.almostEqual(fullPrice.value);
+    price = sys.roundPrice({ value, denomination: exact.denomination }, "down");
+    needsApproval = !user.isGM && !can(source, user, "OWNER") && (price.value > fullPrice.value);
   } else if ( (priceMode === SALE_PRICE.half) || (priceMode === SALE_PRICE.full) ) {
-    price = {
-      value: priceMode === SALE_PRICE.half ? fullPrice.value / 2 : fullPrice.value, denomination: fullPrice.denomination
-    };
+    price = priceMode === SALE_PRICE.full ? fullPrice
+      : sys.roundPrice({ value: exact.value / 2, denomination: exact.denomination }, "down");
   }
   else return fail("InvalidPrice");
-  return { ok: true, price, fullPrice, needsApproval };
+  return { ok: true, price, fullPrice, needsApproval, coins: sys.allCoinsInside(item) };
 }
 
 /**
@@ -383,8 +451,8 @@ function canSeeUnowned(item, user) {
 
 /**
  * Who can pay for and receive a purchase.
- * - The GM: the primary party, its members, all player characters, every group, and every actor with a token on the
- *   current scene (for merchants on the map).
+ * - The GM: the primary party, its members, all player characters, every group, the available vehicles, and every
+ *   actor with a token on the current scene (for merchants on the map).
  * - Players: the actors they own and the groups one of their characters is a member of.
  * The seller itself and actors without currency are left out.
  * @param {Actor|null} source  The seller, or null for a sidebar or compendium item.
@@ -397,7 +465,8 @@ export function getBuyers(source, user=game.user) {
   if ( user.isGM ) {
     pool = partyPool(true);
     worldGroups().forEach(a => pool.add(a));
-    for ( const token of canvas?.scene?.tokens ?? [] ) if ( token.actor ) pool.add(token.actor);
+    vehicles(user).forEach(a => pool.add(a));
+    sceneActors().forEach(a => pool.add(a));
   } else {
     pool = new Set(game.actors.filter(a => can(a, user, "OWNER")));
     memberGroups(user).forEach(a => pool.add(a));
@@ -417,7 +486,8 @@ export function getBuyers(source, user=game.user) {
  *                                          players, who always pay the item's own price.
  * @param {User} config.user
  * @param {Scene|null} [config.scene]
- * @returns {Promise<{ok: true, remind: boolean, price: sys.Price, payment: Record<string, number>}
+ * @returns {Promise<{ok: true, remind: boolean, price: sys.Price, payment: Record<string, number>,
+ *   coins: Record<string, number>}
  *   |{ok: false, reason: string, data?: object}>}
  */
 export async function checkPurchase({ source, target, item, quantity, unitPrice=null, user, scene }) {
@@ -425,10 +495,8 @@ export async function checkPurchase({ source, target, item, quantity, unitPrice=
   if ( !item || !target ) return fail("Missing");
   if ( source ) {
     if ( item.parent !== source ) return fail("Missing");
-    if ( !sys.isGiveable(item) ) return fail("NotGiveable");
-    if ( !Number.isInteger(quantity) || (quantity < 1) || (quantity > sys.getQuantity(item)) ) {
-      return fail("QuantityChanged");
-    }
+    const problem = quantityProblem(item, quantity);
+    if ( problem ) return fail(problem);
   } else {
     if ( !sys.isGrantable(item) ) return fail("NotGiveable");
     if ( !canSeeUnowned(item, user) ) return fail("NotAllowed");
@@ -445,6 +513,7 @@ export async function checkPurchase({ source, target, item, quantity, unitPrice=
     price = { value: value * quantity, denomination: sys.getListedPrice(item).denomination };
   }
   else price = await sys.getPrice(item, quantity);
+  price = sys.roundPrice(price, "up");
   if ( !user.isGM && !(price.value > 0) ) return fail("NoPrice");
 
   const payment = sys.getPayment(target, price);
@@ -452,5 +521,6 @@ export async function checkPurchase({ source, target, item, quantity, unitPrice=
 
   const rules = source ? tableRules({ source, target, user, scene, remindable: true }) : { ok: true, remind: false };
   if ( !rules.ok ) return rules;
-  return { ok: true, remind: rules.remind, price, payment };
+  // Coins inside a bought container aren't part of the deal: they stay with the seller
+  return { ok: true, remind: rules.remind, price, payment, coins: source ? sys.allCoinsInside(item) : {} };
 }

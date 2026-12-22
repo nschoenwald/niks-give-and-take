@@ -18,7 +18,7 @@ const ICON = {
 };
 
 /**
- * "Give to…" / "Take…", "Buy…" and "Sell…" in the context menu of inventory items (character, NPC and group sheets).
+ * "Give to…" / "Take…", "Buy…" and "Sell…" in the context menu of inventory items (character, NPC, group and vehicle sheets).
  * @param {Item} item
  * @param {object[]} options
  */
@@ -38,7 +38,7 @@ function onItemContextOptions(item, options) {
   if ( canBuyFrom(item.actor) && (game.user.isGM || playerMayBuy) && getBuyers(item.actor).length ) {
     options.push({ label: t("Menu.Buy"), icon: ICON.buy, group: "action", onClick: () => openBuyDialog(item) });
   }
-  // Selling is for characters and groups; players can't sell unidentified items
+  // Selling is for characters, groups and vehicles; players can't sell unidentified items
   if ( canSellFrom(item.actor) && (game.user.isGM || !sys.isUnidentified(item)) ) {
     options.push({ label: t("Menu.Sell"), icon: ICON.sell, group: "action", onClick: () => openSellDialog(item) });
   }

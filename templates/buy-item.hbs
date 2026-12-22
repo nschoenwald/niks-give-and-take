@@ -7,6 +7,7 @@
       {{#if basis}}<span class="ngt-meta">{{basis}}</span>{{/if}}
       {{#if item.stack}}<span class="ngt-meta">{{item.stack}}</span>{{/if}}
       {{#if contents}}<span class="ngt-meta">{{contents}}</span>{{/if}}
+      {{#if coins}}<span class="ngt-meta">{{coins}}</span>{{/if}}
     </div>
   </header>
 
@@ -18,9 +19,9 @@
     <div class="form-fields">
       {{#if quantity.max}}
       <input type="range" data-quantity min="1" max="{{quantity.max}}" step="1" value="{{quantity.value}}">
-      <input type="number" name="quantity" data-quantity min="1" max="{{quantity.max}}" step="1" value="{{quantity.value}}">
+      <input type="number" name="quantity" data-quantity required min="1" max="{{quantity.max}}" step="1" value="{{quantity.value}}">
       {{else}}
-      <input type="number" name="quantity" data-quantity min="1" step="1" value="{{quantity.value}}">
+      <input type="number" name="quantity" data-quantity required min="1" step="1" value="{{quantity.value}}">
       {{/if}}
     </div>
   </div>
@@ -30,7 +31,7 @@
     <label>{{price.label}}</label>
     <div class="form-fields">
       {{#if price.editable}}
-      <input type="number" name="unitPrice" data-unit-price min="0" step="any" value="{{price.unit}}">
+      <input type="number" name="unitPrice" data-unit-price required min="0" step="any" value="{{price.unit}}">
       <span class="ngt-denomination-abbr">{{price.abbr}}</span>
       {{else}}
       <span class="ngt-price-value">{{price.unitText}}</span>
@@ -41,7 +42,7 @@
   <div class="form-group ngt-price-total">
     <label>{{localize "NGT.Dialog.Total"}}</label>
     <div class="form-fields">
-      <strong data-total>{{price.totalText}}</strong>
+      <strong data-total></strong>
     </div>
   </div>
 </div>

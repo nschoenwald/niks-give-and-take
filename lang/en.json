@@ -41,7 +41,8 @@
       "ListedBundle": "Listed price: {price} for {count}",
       "ListedEach": "Listed price: {price} each",
       "ListedAssumed": "Listed price: {price}, taken as the price of one (unknown bundle size)",
-      "CustomPriceLimit": "A custom price above the full price needs the GM's approval."
+      "CustomPriceLimit": "A custom price above the full price needs the GM's approval.",
+      "CoinsStay": "The coins inside ({coins}) stay with {name}."
     },
     "Offer": {
       "Title": {
@@ -100,10 +101,8 @@
       "NoGM": "This needs a GM to be online.",
       "NoQueryPermission": "Your user role isn't allowed to send requests to the GM. The GM can change the \"Query Users\" permission.",
       "NoTargets": "There is nobody you can transfer to.",
-      "PickTarget": "Choose who gets it.",
       "Failed": "The transfer failed and nothing was changed. See the console (F12) for details.",
       "NoBuyers": "None of your characters can buy this.",
-      "PickBuyer": "Choose who buys it.",
       "NoPrice": "This item has no price, so it can't be bought.",
       "CantAfford": "{name} can't afford {price}.",
       "InvalidPrice": "Enter a price of 0 or more.",
@@ -112,7 +111,11 @@
       "SellingDisabled": "You can't sell items of this character.",
       "PackLocked": "The compendium \"{name}\" is locked. The GM has to unlock it first.",
       "PriceNeedsGM": "A price above the full price ({price}) needs a GM to be online to approve it.",
-      "PriceChanged": "The price changed in the meantime. Please try again."
+      "PriceChanged": "The price changed in the meantime. Please try again.",
+      "ContainerWhole": "A container with something in it can only change hands as a whole.",
+      "Blocked": "The system or another module prevented this, so nothing was changed.",
+      "Incomplete": "The server didn't confirm every change. Reload (F5) and check both sheets.",
+      "NoAnswer": "The GM's client didn't answer. Check both sheets before you try again."
     },
     "Settings": {
       "ApprovalMode": {
@@ -126,7 +129,7 @@
       },
       "GiveTargets": {
         "Name": "Players Can Give To",
-        "Hint": "The primary party actor is always a recipient. Without a primary party, players can give to all player characters.",
+        "Hint": "The primary party actor and vehicles owned by a player are always recipients. Without a primary party, players can give to all player characters.",
         "Choices": {
           "party": "Members of the primary party",
           "players": "All player characters and party members"
@@ -168,7 +171,7 @@
       },
       "Buying": {
         "Name": "Buying",
-        "Hint": "Players can use \"Buy…\" in an item's menu to buy it and pay its price. From a character, NPC or group whose sheet they can see, the money goes to the seller; buying from another player's character needs that player's OK. Copies of items from the Items sidebar and compendiums just cost the money. The GM can always buy for anyone.",
+        "Hint": "Players can use \"Buy…\" in an item's menu to buy it and pay its price. From a character, NPC, vehicle or group whose sheet they can see, the money goes to the seller; buying from another player's character needs that player's OK. Copies of items from the Items sidebar and compendiums just cost the money. The GM can always buy for anyone.",
         "Choices": {
           "off": "Off",
           "actors": "From characters, NPCs and groups",
@@ -177,7 +180,7 @@
       },
       "AllowSelling": {
         "Name": "Selling",
-        "Hint": "Players can sell items of their characters, and of groups they belong to when taking from the party is allowed, with \"Sell…\" in the item's menu. The item goes into the \"Sold Items\" world compendium (a folder per seller) and the seller gets the money: half price by default, full price for gemstones, art objects, trade goods and treasure, or a custom price. Without a GM online, players can sell from characters and groups they own; the copy is then only kept if players have owner access to the compendium. Players who sell an item of a group they don't own need the GM's approval for a custom price above the full price."
+        "Hint": "Players can sell items of their characters and vehicles, and of groups they belong to when taking from the party is allowed, with \"Sell…\" in the item's menu. The item goes into the \"Sold Items\" world compendium (a folder per seller) and the seller gets the money: half price by default, full price for gemstones, art objects, trade goods and treasure, or a custom price. Without a GM online, players can sell from characters, vehicles and groups they own; the copy is then only kept if players have owner access to the compendium. Players who sell an item of a group they don't own need the GM's approval for a custom price above the full price."
       }
     },
     "Undo": {
@@ -187,12 +190,14 @@
       "Done": "Undone by {name}.",
       "Error": {
         "Missing": "Can't undo: the item or one of the characters no longer exists.",
-        "ItemChanged": "Can't undo: {name} no longer has all of the item (it was used, moved or sold since).",
+        "ItemChanged": "Can't undo: {name} no longer has all of the item or its contents (used, moved or sold since).",
         "MoneySpent": "Can't undo: {name} no longer has the money.",
         "NotAllowed": "Can't undo: this message touches characters its player doesn't own.",
         "AlreadyUndone": "This transfer has already been undone.",
-        "Failed": "The undo failed partway. See the console (F12) for details.",
-        "PackLocked": "Can't undo: the compendium \"{name}\" is locked."
+        "Failed": "The undo failed and nothing was changed. See the console (F12) for details.",
+        "PackLocked": "Can't undo: the compendium \"{name}\" is locked.",
+        "Blocked": "Can't undo: the system or another module prevented it. Nothing was changed.",
+        "Incomplete": "The server didn't confirm every change of the undo. Reload (F5) and check both sheets."
       }
     },
     "Sell": {

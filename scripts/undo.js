@@ -1,131 +1,179 @@
 /**
  * Undo: a button on transfer chat messages (GM only) that reverses what the transfer changed. The transfer stores
- * what it did in the message (`flags.niks-give-and-take.undo`, see the UndoData typedef in transfer.js).
+ * what it did in the message (`flags.niks-give-and-take.undo`, see the UndoData typedef in plan.js).
  *
- * Everything is checked before anything changes: if the item was used, moved or sold on since, or the money was
- * spent (and the actor's other coins don't cover it), the undo is refused and nothing happens.
+ * Everything is checked before anything changes: if the item (or anything inside a container) was used, moved or sold
+ * on since, or the money was spent (and the actor's other coins don't cover it), the undo is refused and nothing
+ * happens. The changes are saved together with the message's "undone" mark, so an undo never happens halfway or twice.
  */
 
-import { MODULE_ID, OPERATION_OPTIONS, logError, t, tf } from "./constants.js";
+import { MODULE_ID, SOLD_PACK_NAME, UNDO_MAX_AGE, logError, t, tf } from "./constants.js";
 import * as sys from "./dnd5e.js";
-import { SOLD_PACK_NAME, enqueue } from "./transfer.js";
+import { CommitError, commit, enqueue } from "./commit.js";
+import { negateCoins, sumCoins } from "./money.js";
+import { currencyChange } from "./plan.js";
 
 const { DialogV2 } = foundry.applications.api;
 const { escapeHTML } = foundry.utils;
 
-/**
- * @param {string|null} uuid
- * @returns {Promise<Actor|null>}
- */
-async function actorOf(uuid) {
-  if ( !uuid ) return null;
-  const actor = await fromUuid(uuid).catch(() => null);
-  return actor instanceof Actor ? actor : null;
+/** Why an undo isn't possible. `reason` is a key below `NGT.Undo.Error.`. */
+class UndoError extends Error {
+  /**
+   * @param {string} reason
+   * @param {object} [data]
+   */
+  constructor(reason, data={}) {
+    super(`Can't undo: ${reason}`);
+    this.reason = reason;
+    this.data = data;
+  }
 }
 
 /**
- * Check the undo and work out every change, without changing anything yet.
+ * What a transfer created on the recipient, also from messages before 14.8.0.
+ * @param {object} items  `UndoData#items`.
+ * @returns {import("./plan.js").CreatedItem[]}  The item first, then its contents.
+ */
+function createdItems({ added, removed, quantity }) {
+  if ( Array.isArray(added?.created) ) return added.created;
+  const ids = Array.isArray(added?.createdIds) ? added.createdIds : [];
+  return ids.map((id, i) => {
+    const data = removed?.fallback?.find(d => d._id === id);
+    return {
+      id, quantity: data ? sys.getQuantity(data) : (i ? 1 : (added.quantity ?? quantity)), coins: sys.coinsInside(data)
+    };
+  });
+}
+
+/**
+ * Work out every change of an undo.
  * @param {object} undo  UndoData from the message.
- * @returns {Promise<{ok: true, steps: Function[]}|{ok: false, reason: string, data?: object}>}
+ * @returns {Promise<import("./commit.js").Change[]>}
+ * @throws {UndoError}
  */
 async function planUndo(undo) {
-  const fail = (reason, data) => ({ ok: false, reason, data });
   // Facts a player sent from their own client: only touch actors that player owns, so a forged message can't do
   // more than the player could do themselves
   const player = undo.user ? game.users.get(undo.user) : null;
-  if ( undo.user && !player ) return fail("NotAllowed");
-  const allowed = actor => !player || actor.testUserPermission(player, "OWNER");
-  const steps = [];
+  if ( undo.user && !player ) throw new UndoError("NotAllowed");
+  const loadActor = async uuid => {
+    const actor = (typeof uuid === "string") ? await fromUuid(uuid).catch(() => null) : null;
+    if ( !(actor instanceof Actor) ) throw new UndoError("Missing");
+    if ( player && !actor.testUserPermission(player, "OWNER") ) throw new UndoError("NotAllowed");
+    return actor;
+  };
+
+  const changes = [];
+  /** Coins to take away (+) or give back (−), by actor. */
+  const coins = new Map();
+  for ( const { actor: uuid, delta } of undo.currency ?? [] ) {
+    const actor = await loadActor(uuid);
+    coins.set(actor, sumCoins(coins.get(actor), delta));
+  }
 
   if ( undo.items ) {
-    const { added, removed } = undo.items;
-    const quantity = Math.round(Number(added?.quantity ?? undo.items.quantity));
-    if ( !(quantity > 0) ) return fail("Missing");
-
-    // What the recipient has to give back (nothing for sales: their copy is in the compendium)
-    let takeBack = null;
-    const target = undo.items.target ? await actorOf(undo.items.target) : null;
-    if ( undo.items.target && !target ) return fail("Missing");
-    if ( target && !allowed(target) ) return fail("NotAllowed");
-    if ( target && added?.stackId ) {
-      const stack = target.items.get(added.stackId);
-      if ( !stack || (sys.getQuantity(stack) < quantity) ) return fail("ItemChanged", { name: target.name });
-      takeBack = async () => {
-        const left = sys.getQuantity(stack) - quantity;
-        if ( left > 0 ) await stack.update(sys.quantityUpdate(stack, left), { ...OPERATION_OPTIONS });
-        else await Item.implementation.deleteDocuments([stack.id], { ...OPERATION_OPTIONS, parent: target });
-      };
-    } else if ( target ) {
-      const ids = Array.isArray(added?.createdIds) ? added.createdIds : [];
-      const first = target.items.get(ids[0]);
-      if ( !first || (sys.getQuantity(first) < quantity) ) return fail("ItemChanged", { name: target.name });
-      takeBack = async () => {
-        // Something may have been stacked onto the created item since: then only take the moved quantity back
-        const left = sys.getQuantity(first) - quantity;
-        if ( left > 0 ) await first.update(sys.quantityUpdate(first, left), { ...OPERATION_OPTIONS });
-        else {
-          const existing = ids.filter(id => target.items.has(id));
-          await Item.implementation.deleteDocuments(existing, { ...OPERATION_OPTIONS, parent: target });
-        }
-      };
+    const quantity = Math.round(Number(undo.items.added?.quantity ?? undo.items.quantity));
+    if ( !(quantity > 0) ) throw new UndoError("Missing");
+    // Like a transfer: the receiving side first. Sidebar and compendium items have no source, sales no target
+    if ( undo.items.source ) changes.push(giveBack(await loadActor(undo.items.source), undo.items.removed, quantity));
+    if ( undo.items.target ) {
+      const target = await loadActor(undo.items.target);
+      const { changes: taken, extraCoins } = takeBack(target, undo.items, quantity);
+      changes.push(...taken);
+      coins.set(target, sumCoins(coins.get(target), extraCoins));
     }
-
-    // What the source gets back (nothing for sidebar and compendium items)
-    let giveBack = null;
-    if ( undo.items.source ) {
-      const source = await actorOf(undo.items.source);
-      if ( !source ) return fail("Missing");
-      if ( !allowed(source) ) return fail("NotAllowed");
-      const original = removed?.restore ? null : source.items.get(removed?.itemId);
-      const docs = removed?.restore ?? removed?.fallback ?? [];
-      if ( !original && !docs.length ) return fail("Missing");
-      giveBack = async () => {
-        if ( original ) {
-          await original.update(sys.quantityUpdate(original, sys.getQuantity(original) + quantity),
-            { ...OPERATION_OPTIONS });
-          return;
-        }
-        const keepId = docs.every(d => !d._id || !source.items.has(d._id));
-        await Item.implementation.createDocuments(foundry.utils.deepClone(docs), {
-          ...OPERATION_OPTIONS, parent: source, keepId
-        });
-      };
-    }
-
-    // Like a transfer: create on the receiving side first, then take away
-    if ( giveBack ) steps.push(giveBack);
-    if ( takeBack ) steps.push(takeBack);
-
-    // Sales: remove the copy from the "Sold Items" compendium (if it's still there)
-    if ( undo.items.pack ) {
-      const pack = game.packs.get(undo.items.pack.id);
-      // Facts a player sent: only the "Sold Items" compendium, and only if that player can write to it
-      if ( player && pack && ((pack.collection !== `world.${SOLD_PACK_NAME}`)
-        || !pack.testUserPermission(player, "OWNER")) ) return fail("NotAllowed");
-      if ( pack?.locked ) return fail("PackLocked", { name: pack.title });
-      const ids = pack ? (undo.items.pack.ids ?? []).filter(id => pack.index.has(id)) : [];
-      if ( ids.length ) {
-        steps.push(() => Item.implementation.deleteDocuments(ids, { ...OPERATION_OPTIONS, pack: pack.collection }));
-      }
-    }
+    if ( undo.items.pack ) changes.push(...removeCopies(undo.items.pack, player));
   }
 
-  for ( const { actor: uuid, delta } of undo.currency ?? [] ) {
-    const actor = await actorOf(uuid);
-    if ( !actor || !sys.hasCurrency(actor) ) return fail("Missing");
-    if ( !allowed(actor) ) return fail("NotAllowed");
+  for ( const [actor, delta] of coins ) {
     // Coins of another denomination can pay back what was received, with change (the gold was broken into silver)
-    const have = sys.getCurrency(actor);
-    const next = sys.reverseCurrency(actor, delta);
-    if ( !next ) return fail("MoneySpent", { name: actor.name });
-    const changed = Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== have[k]));
-    if ( Object.keys(changed).length ) {
-      steps.push(() => actor.update(sys.currencyUpdate(changed), { ...OPERATION_OPTIONS }));
+    const purse = sys.hasCurrency(actor) ? sys.reverseCurrency(actor, delta) : null;
+    if ( !purse ) throw new UndoError("MoneySpent", { name: actor.name });
+    const change = currencyChange(actor, purse);
+    if ( change ) changes.push(change);
+  }
+  if ( !changes.length ) throw new UndoError("Missing");
+  return changes;
+}
+
+/**
+ * What the source gets back: added to the rest of its stack, or created again.
+ * @param {Actor} source
+ * @param {object} removed  `UndoData#items.removed`.
+ * @param {number} quantity
+ * @returns {import("./commit.js").Change}
+ */
+function giveBack(source, removed, quantity) {
+  const original = removed?.restore ? null : source.items.get(removed?.itemId);
+  if ( original ) return {
+    action: "update", documentName: "Item", parent: source,
+    updates: [sys.quantityUpdate(original, sys.getQuantity(original) + quantity)]
+  };
+  const docs = removed?.restore ?? removed?.fallback ?? [];
+  if ( !docs.length ) throw new UndoError("Missing");
+  return {
+    action: "create", documentName: "Item", parent: source, keepId: true, data: sys.restoreData(source, docs)
+  };
+}
+
+/**
+ * What the recipient has to give back. Everything has to be there still, also inside containers. Things the recipient
+ * added since stay with them: more of an item, other items in the container, and coins in it.
+ * @param {Actor} target
+ * @param {object} items  `UndoData#items`.
+ * @param {number} quantity
+ * @returns {{changes: import("./commit.js").Change[], extraCoins: Record<string, number>}}  `extraCoins` as a delta to
+ *   reverse: negative values are given back.
+ */
+function takeBack(target, items, quantity) {
+  const name = target.name;
+  const expected = items.added?.stackId ? [{ id: items.added.stackId, quantity }] : createdItems(items);
+  if ( !expected.length ) throw new UndoError("ItemChanged", { name });
+  const updates = [];
+  const ids = [];
+  const extraCoins = {};
+  for ( const { id, quantity: count, coins={} } of expected ) {
+    const item = target.items.get(id);
+    const left = item ? sys.getQuantity(item) - count : -1;
+    if ( left < 0 ) throw new UndoError("ItemChanged", { name });
+    if ( left > 0 ) {
+      // Out of the container, since that goes away
+      updates.push({ ...sys.quantityUpdate(item, left), ...(expected.length > 1 ? sys.unpackUpdate(item) : {}) });
+      continue;
+    }
+    ids.push(id);
+    const inside = sys.coinsInside(item);
+    for ( const [key, n] of Object.entries(sumCoins(inside, negateCoins(coins))) ) {
+      if ( n < 0 ) throw new UndoError("MoneySpent", { name });
+      extraCoins[key] = (extraCoins[key] ?? 0) - n;
     }
   }
+  const known = new Set(expected.map(e => e.id));
+  for ( const item of target.items ) {
+    if ( !known.has(item.id) && ids.includes(sys.containerId(item)) ) updates.push(sys.unpackUpdate(item));
+  }
+  const changes = [];
+  if ( updates.length ) changes.push({ action: "update", documentName: "Item", parent: target, updates });
+  if ( ids.length ) changes.push({ action: "delete", documentName: "Item", parent: target, ids });
+  return { changes, extraCoins };
+}
 
-  if ( !steps.length ) return fail("Missing");
-  return { ok: true, steps };
+/**
+ * Remove the copies of a sold item from the "Sold Items" compendium, if they're still there.
+ * @param {{id: string, ids: string[]}} copies
+ * @param {User|null} player  The player who sent these facts, if any.
+ * @returns {import("./commit.js").Change[]}
+ */
+function removeCopies(copies, player) {
+  const pack = game.packs.get(copies.id);
+  if ( !pack ) return [];
+  // Facts a player sent: only the "Sold Items" compendium, and only if that player can write to it
+  if ( player && ((pack.collection !== `world.${SOLD_PACK_NAME}`) || !pack.testUserPermission(player, "OWNER")) ) {
+    throw new UndoError("NotAllowed");
+  }
+  if ( pack.locked ) throw new UndoError("PackLocked", { name: pack.title });
+  const ids = (copies.ids ?? []).filter(id => pack.index.has(id));
+  return ids.length ? [{ action: "delete", documentName: "Item", pack: pack.collection, ids }] : [];
 }
 
 /**
@@ -150,23 +198,24 @@ export async function undoTransfer(message) {
   });
   if ( !confirmed ) return;
 
-  const result = await enqueue(async () => {
-    // Another GM may have undone it while this one was asked
-    if ( message.getFlag(MODULE_ID, "undone") ) return { ok: false, reason: "AlreadyUndone" };
-    const plan = await planUndo(message.getFlag(MODULE_ID, "undo"));
-    if ( !plan.ok ) return plan;
-    try {
-      for ( const step of plan.steps ) await step();
-    } catch(err) {
-      logError(err);
-      return { ok: false, reason: "Failed" };
-    }
-    await message.update({ [`flags.${MODULE_ID}.undone`]: { user: game.user.id, time: Date.now() } });
-    return { ok: true };
-  });
-
-  if ( !result.ok ) {
-    ui.notifications.warn(tf(`Undo.Error.${result.reason}`, result.data ?? {}));
+  try {
+    await enqueue(async () => {
+      // Another GM may have undone it while this one was asked
+      if ( !canUndo(message) ) throw new UndoError("AlreadyUndone");
+      const changes = await planUndo(message.getFlag(MODULE_ID, "undo"));
+      // The stored data isn't needed anymore: drop it with the same update
+      await commit([...changes, {
+        action: "update", documentName: "ChatMessage", updates: [{
+          _id: message.id,
+          [`flags.${MODULE_ID}.undone`]: { user: game.user.id, time: Date.now() },
+          [`flags.${MODULE_ID}.undo`]: _del
+        }]
+      }]);
+    });
+  } catch(err) {
+    const known = (err instanceof UndoError) || (err instanceof CommitError);
+    if ( !(err instanceof UndoError) ) logError(err);
+    ui.notifications.warn(tf(`Undo.Error.${known ? err.reason : "Failed"}`, err.data ?? {}));
     return;
   }
   Hooks.callAll(`${MODULE_ID}.undone`, { message, transfer: message.getFlag(MODULE_ID, "transfer") ?? null });
@@ -206,8 +255,21 @@ function onRenderChatMessageHTML(message, html) {
 }
 
 /**
+ * Drop the undo data of old messages. It holds copies of the items, which every client would otherwise load with the
+ * chat log forever.
+ */
+async function expireUndoData() {
+  if ( !game.user.isActiveGM ) return;
+  const updates = game.messages
+    .filter(m => m.getFlag(MODULE_ID, "undo") && ((Date.now() - m.timestamp) > UNDO_MAX_AGE))
+    .map(m => ({ _id: m.id, [`flags.${MODULE_ID}.undo`]: _del }));
+  if ( updates.length ) await ChatMessage.implementation.updateDocuments(updates);
+}
+
+/**
  * Register the hooks. Called in `init`.
  */
 export function registerUndo() {
   Hooks.on("renderChatMessageHTML", onRenderChatMessageHTML);
+  Hooks.once("ready", () => expireUndoData().catch(logError));
 }

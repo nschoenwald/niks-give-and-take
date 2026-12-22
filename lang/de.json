@@ -41,7 +41,8 @@
       "ListedBundle": "Listenpreis: {price} für {count}",
       "ListedEach": "Listenpreis: {price} pro Stück",
       "ListedAssumed": "Listenpreis: {price}, gilt als Stückpreis (Bündelgröße unbekannt)",
-      "CustomPriceLimit": "Ein eigener Preis über dem vollen Preis muss vom SL genehmigt werden."
+      "CustomPriceLimit": "Ein eigener Preis über dem vollen Preis muss vom SL genehmigt werden.",
+      "CoinsStay": "Die Münzen darin ({coins}) bleiben bei {name}."
     },
     "Offer": {
       "Title": {
@@ -100,10 +101,8 @@
       "NoGM": "Dafür muss ein SL online sein.",
       "NoQueryPermission": "Deine Benutzerrolle darf keine Anfragen an den SL senden. Der SL kann die Berechtigung „Benutzer abfragen“ ändern.",
       "NoTargets": "Es gibt niemanden, an den du übergeben kannst.",
-      "PickTarget": "Wähle aus, wer es bekommt.",
       "Failed": "Die Übergabe ist fehlgeschlagen, es wurde nichts verändert. Details stehen in der Konsole (F12).",
       "NoBuyers": "Keiner deiner Charaktere kann das kaufen.",
-      "PickBuyer": "Wähle, wer es kauft.",
       "NoPrice": "Dieser Gegenstand hat keinen Preis und kann nicht gekauft werden.",
       "CantAfford": "{name} kann sich {price} nicht leisten.",
       "InvalidPrice": "Gib einen Preis von 0 oder mehr ein.",
@@ -112,7 +111,11 @@
       "SellingDisabled": "Du kannst keine Gegenstände dieses Charakters verkaufen.",
       "PackLocked": "Das Kompendium „{name}“ ist gesperrt. Der SL muss es zuerst entsperren.",
       "PriceNeedsGM": "Ein Preis über dem vollen Preis ({price}) muss von einem SL genehmigt werden, der online ist.",
-      "PriceChanged": "Der Preis hat sich inzwischen geändert. Bitte versuche es noch einmal."
+      "PriceChanged": "Der Preis hat sich inzwischen geändert. Bitte versuche es noch einmal.",
+      "ContainerWhole": "Ein Behälter mit Inhalt kann nur im Ganzen den Besitzer wechseln.",
+      "Blocked": "Das System oder ein anderes Modul hat das verhindert, es wurde nichts verändert.",
+      "Incomplete": "Der Server hat nicht jede Änderung bestätigt. Lade neu (F5) und prüfe beide Bögen.",
+      "NoAnswer": "Der Client des SL hat nicht geantwortet. Prüfe beide Bögen, bevor du es noch einmal versuchst."
     },
     "Settings": {
       "ApprovalMode": {
@@ -126,7 +129,7 @@
       },
       "GiveTargets": {
         "Name": "Spieler können geben an",
-        "Hint": "Der Akteur der Hauptgruppe ist immer ein Empfänger. Ohne Hauptgruppe können Spieler an alle Spielercharaktere geben.",
+        "Hint": "Der Akteur der Hauptgruppe und Fahrzeuge, die einem Spieler gehören, sind immer Empfänger. Ohne Hauptgruppe können Spieler an alle Spielercharaktere geben.",
         "Choices": {
           "party": "Mitglieder der Hauptgruppe",
           "players": "Alle Spielercharaktere und Gruppenmitglieder"
@@ -168,7 +171,7 @@
       },
       "Buying": {
         "Name": "Kaufen",
-        "Hint": "Spieler können über „Kaufen…“ im Menü eines Gegenstands diesen kaufen und seinen Preis bezahlen. Bei einem Charakter, NSC oder einer Gruppe, deren Bogen sie sehen können, geht das Geld an den Verkäufer; der Kauf vom Charakter eines anderen Spielers braucht dessen Zustimmung. Kopien von Gegenständen aus der Gegenstandsleiste und aus Kompendien kosten einfach das Geld. Der SL kann immer für jeden kaufen.",
+        "Hint": "Spieler können über „Kaufen…“ im Menü eines Gegenstands diesen kaufen und seinen Preis bezahlen. Bei einem Charakter, NSC, Fahrzeug oder einer Gruppe, deren Bogen sie sehen können, geht das Geld an den Verkäufer; der Kauf vom Charakter eines anderen Spielers braucht dessen Zustimmung. Kopien von Gegenständen aus der Gegenstandsleiste und aus Kompendien kosten einfach das Geld. Der SL kann immer für jeden kaufen.",
         "Choices": {
           "off": "Aus",
           "actors": "Von Charakteren, NSCs und Gruppen",
@@ -177,7 +180,7 @@
       },
       "AllowSelling": {
         "Name": "Verkaufen",
-        "Hint": "Spieler können über „Verkaufen…“ im Menü eines Gegenstands Gegenstände ihrer Charaktere verkaufen, und von Gruppen, zu denen sie gehören, wenn das Nehmen von der Gruppe erlaubt ist. Der Gegenstand kommt in das Welt-Kompendium „Verkaufte Gegenstände“ (ein Ordner pro Verkäufer) und der Verkäufer bekommt das Geld: standardmäßig den halben Preis, den vollen Preis für Edelsteine, Kunstgegenstände, Handelswaren und Schätze, oder einen eigenen Preis. Ist kein SL online, können Spieler von Charakteren und Gruppen verkaufen, die ihnen gehören; die Kopie wird dann nur behalten, wenn Spieler Besitzerrechte am Kompendium haben. Wer einen Gegenstand einer Gruppe verkauft, die ihm nicht gehört, braucht für einen eigenen Preis über dem vollen Preis die Genehmigung des SL."
+        "Hint": "Spieler können über „Verkaufen…“ im Menü eines Gegenstands Gegenstände ihrer Charaktere und Fahrzeuge verkaufen, und von Gruppen, zu denen sie gehören, wenn das Nehmen von der Gruppe erlaubt ist. Der Gegenstand kommt in das Welt-Kompendium „Verkaufte Gegenstände“ (ein Ordner pro Verkäufer) und der Verkäufer bekommt das Geld: standardmäßig den halben Preis, den vollen Preis für Edelsteine, Kunstgegenstände, Handelswaren und Schätze, oder einen eigenen Preis. Ist kein SL online, können Spieler von Charakteren, Fahrzeugen und Gruppen verkaufen, die ihnen gehören; die Kopie wird dann nur behalten, wenn Spieler Besitzerrechte am Kompendium haben. Wer einen Gegenstand einer Gruppe verkauft, die ihm nicht gehört, braucht für einen eigenen Preis über dem vollen Preis die Genehmigung des SL."
       }
     },
     "Undo": {
@@ -187,12 +190,14 @@
       "Done": "Rückgängig gemacht von {name}.",
       "Error": {
         "Missing": "Rückgängig nicht möglich: Der Gegenstand oder einer der Charaktere existiert nicht mehr.",
-        "ItemChanged": "Rückgängig nicht möglich: {name} hat den Gegenstand nicht mehr vollständig (er wurde inzwischen verbraucht, weitergegeben oder verkauft).",
+        "ItemChanged": "Rückgängig nicht möglich: {name} hat den Gegenstand oder seinen Inhalt nicht mehr vollständig (inzwischen benutzt, verschoben oder verkauft).",
         "MoneySpent": "Rückgängig nicht möglich: {name} hat das Geld nicht mehr.",
         "NotAllowed": "Rückgängig nicht möglich: Diese Nachricht betrifft Charaktere, die ihrem Spieler nicht gehören.",
         "AlreadyUndone": "Diese Übergabe wurde bereits rückgängig gemacht.",
-        "Failed": "Das Rückgängigmachen ist mittendrin fehlgeschlagen. Details in der Konsole (F12).",
-        "PackLocked": "Rückgängig nicht möglich: Das Kompendium „{name}“ ist gesperrt."
+        "Failed": "Das Rückgängigmachen ist fehlgeschlagen, es wurde nichts verändert. Details stehen in der Konsole (F12).",
+        "PackLocked": "Rückgängig nicht möglich: Das Kompendium „{name}“ ist gesperrt.",
+        "Blocked": "Rückgängig nicht möglich: Das System oder ein anderes Modul hat es verhindert. Es wurde nichts verändert.",
+        "Incomplete": "Der Server hat nicht jede Änderung beim Rückgängigmachen bestätigt. Lade neu (F5) und prüfe beide Bögen."
       }
     },
     "Sell": {

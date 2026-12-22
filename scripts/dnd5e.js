@@ -1,9 +1,10 @@
 /**
  * D&D 5e adapter: every system-specific data path and API lives here.
- * Checked against dnd5e 6.0.6 and 6.1.0.
+ * Checked against dnd5e 6.1.2.
  */
 
 import { MODULE_ID } from "./constants.js";
+import * as money from "./money.js";
 
 /** Item types merged into an existing stack on the recipient (dnd5e itself stacks consumables on drop). */
 const STACKABLE_TYPES = new Set(["consumable", "loot"]);
@@ -31,10 +32,18 @@ export function isGroup(actor) {
 
 /**
  * @param {Actor} actor
- * @returns {boolean}  Whether the actor can give and receive items (characters, NPCs and groups).
+ * @returns {boolean}  Whether the actor can give and receive items (characters, NPCs, groups and vehicles).
  */
 export function canHoldItems(actor) {
-  return ["character", "npc", "group"].includes(actor?.type);
+  return ["character", "npc", "group", "vehicle"].includes(actor?.type);
+}
+
+/**
+ * @param {Actor} actor
+ * @returns {boolean}  Whether the actor is a vehicle (its cargo changes hands like a character's inventory).
+ */
+export function isVehicle(actor) {
+  return actor?.type === "vehicle";
 }
 
 /**
@@ -67,7 +76,7 @@ export function isCharacter(actor) {
 
 /**
  * Physical items (weapons, equipment, consumables, tools, loot, containers) have a quantity; spells, features and
- * classes don't. dnd5e 6.1 has `system.isPhysical`, 6.0.6 doesn't, so check the field.
+ * classes don't.
  * @param {Item} item
  * @returns {boolean}  Whether the item can change hands.
  */
@@ -111,33 +120,73 @@ export function isContainer(item) {
 
 /**
  * @param {Item} item
- * @returns {Promise<number>}  Number of items inside a container, including nested ones.
+ * @returns {string|null}  The id of the container the item is in.
  */
-export async function countContents(item) {
-  if ( !isContainer(item) ) return 0;
-  const contents = await item.system.allContainedItems;
-  return contents?.size ?? 0;
+export function containerId(item) {
+  return item.system.container ?? null;
 }
 
 /**
- * IDs of the item and, for containers, everything inside it (nested too). dnd5e's own `deleteContents` deletes the
- * contents in a second operation without the original options, so a transfer deletes them in one call itself.
- * @param {Item} item
- * @returns {Promise<string[]>}
+ * Everything inside a container on an actor, nested containers included.
+ * @param {Item} item  An item on an actor.
+ * @returns {Item[]}
  */
-export async function getDeleteIds(item) {
-  if ( !isContainer(item) ) return [item.id];
-  const contents = await item.system.allContainedItems;
-  return [item.id, ...(contents ? Array.from(contents.map(i => i.id)) : [])];
+export function ownedContents(item) {
+  if ( !isContainer(item) ) return [];
+  return Array.from(item.system.contents).flatMap(inner => [inner, ...ownedContents(inner)]);
+}
+
+/**
+ * Everything inside a container, nested containers included. Compendium contents have to be loaded.
+ * @param {Item} item
+ * @returns {Promise<Item[]>}
+ */
+async function allContents(item) {
+  if ( !isContainer(item) ) return [];
+  return item.parent ? ownedContents(item) : Array.from(await item.system.allContainedItems);
+}
+
+/**
+ * @param {Item} item
+ * @returns {Promise<number>}  Number of items inside a container, including nested ones.
+ */
+export async function countContents(item) {
+  return (await allContents(item)).length;
+}
+
+/**
+ * @param {Item|object} item  An item or its data.
+ * @returns {Record<string, number>}  The coins directly inside a container.
+ */
+export function coinsInside(item) {
+  return item?.type === "container" ? money.sumCoins(item.system?.currency) : {};
+}
+
+/**
+ * @param {Item} item  An item on an actor.
+ * @returns {Record<string, number>}  The coins inside a container and the containers in it.
+ */
+export function allCoinsInside(item) {
+  return money.sumCoins(...[item, ...ownedContents(item)].map(coinsInside));
+}
+
+/**
+ * @param {Item} item  An item on an actor.
+ * @returns {boolean}  Whether this is a container with items or coins in it. It only changes hands as a whole.
+ */
+export function isFilled(item) {
+  return isContainer(item) && ((ownedContents(item).length > 0) || (Object.keys(coinsInside(item)).length > 0));
 }
 
 /**
  * Build the creation data for an item (and its contents, for containers) on another actor.
  * @param {Item} item       The item on the source actor, or in the sidebar or a compendium.
  * @param {number} quantity The quantity that changes hands.
+ * @param {object} [options]
+ * @param {boolean} [options.withCoins]  Leave the coins in containers. Without, the copies are empty of money.
  * @returns {Promise<object[]>}  Data for `Item.createDocuments` with `keepId: true`.
  */
-export async function buildItemData(item, quantity) {
+export async function buildItemData(item, quantity, { withCoins=true }={}) {
   // Sidebar and compendium items go through core's import cleanup, which records the compendium source (stacking)
   // and the quantity its price is for (a bundle: Arrows at 1 gp for 20), so prices stay right later on
   const transformAll = item.parent ? doc => doc.toObject() : doc => {
@@ -147,7 +196,7 @@ export async function buildItemData(item, quantity) {
     }
     return data;
   };
-  return dnd5e.documents.Item5e.createWithContents([item], {
+  const data = await dnd5e.documents.Item5e.createWithContents([item], {
     transformAll,
     transformFirst: data => {
       for ( const field of RESET_FIELDS ) foundry.utils.deleteProperty(data.system ?? {}, field);
@@ -155,6 +204,15 @@ export async function buildItemData(item, quantity) {
       return data;
     }
   });
+  if ( !data?.length ) throw new Error(`Could not prepare ${item.uuid}`);
+  // dnd5e stops at its maximum nesting depth. The rest would be deleted with the original, so refuse instead
+  if ( item.parent && (data.length !== ownedContents(item).length + 1) ) {
+    throw new Error(`${item.uuid} has containers nested too deeply`);
+  }
+  if ( !withCoins ) {
+    for ( const d of data ) if ( d.type === "container" ) d.system.currency = emptyPurse();
+  }
+  return data;
 }
 
 /**
@@ -179,10 +237,39 @@ export function findStack(actor, data) {
 /**
  * @param {Item} item
  * @param {number} quantity
- * @returns {object}  Update data setting the item's quantity.
+ * @returns {object}  Update data (with the item's id) setting its quantity.
  */
 export function quantityUpdate(item, quantity) {
-  return { "system.quantity": quantity };
+  return { _id: item.id, "system.quantity": quantity };
+}
+
+/**
+ * @param {Item} item
+ * @returns {object}  Update data (with the item's id) taking it out of its container.
+ */
+export function unpackUpdate(item) {
+  return { _id: item.id, "system.container": null };
+}
+
+/**
+ * Prepare stored item data to be created on an actor again: new ids if one of them is taken by now, and out of a
+ * container that no longer exists.
+ * @param {Actor} actor
+ * @param {object[]} docs  The item first, then its contents.
+ * @returns {object[]}
+ */
+export function restoreData(actor, docs) {
+  const data = foundry.utils.deepClone(docs);
+  const inside = data[0]?.system?.container;
+  if ( inside && !actor.items.has(inside) ) data[0].system.container = null;
+  if ( data.some(d => !d._id || actor.items.has(d._id)) ) {
+    const ids = new Map(data.map(d => [d._id, foundry.utils.randomID()]));
+    for ( const d of data ) {
+      d._id = ids.get(d._id);
+      if ( ids.has(d.system?.container) ) d.system.container = ids.get(d.system.container);
+    }
+  }
+  return data;
 }
 
 /* -------------------------------------------- */
@@ -195,6 +282,20 @@ export function quantityUpdate(item, quantity) {
  */
 export function hasCurrency(actor) {
   return !!actor?.system?.currency;
+}
+
+/**
+ * @returns {Record<string, number>}  What each coin is worth in the smallest one.
+ */
+function worths() {
+  return money.coinWorths(CONFIG.DND5E.currencies);
+}
+
+/**
+ * @returns {Record<string, number>}  No coins, one entry per denomination.
+ */
+function emptyPurse() {
+  return Object.fromEntries(Object.keys(CONFIG.DND5E.currencies).map(key => [key, 0]));
 }
 
 /**
@@ -257,11 +358,11 @@ export function getListedPrice(item) {
 }
 
 /**
- * @param {Item|object} item  An item or a compendium index entry.
- * @returns {boolean}  Whether the item has a price above 0.
+ * @param {Item} item  An item on an actor.
+ * @returns {boolean}  Whether the item, or anything inside it, has a price above 0.
  */
 export function hasPrice(item) {
-  return Number(item?.system?.price?.value) > 0;
+  return [item, ...ownedContents(item)].some(i => Number(i?.system?.price?.value) > 0);
 }
 
 /**
@@ -291,6 +392,31 @@ export function isValuable(item) {
 }
 
 /**
+ * @param {Item} item
+ * @returns {string|null}  UUID of the sidebar or compendium item this one was created from.
+ */
+function sourceOf(item) {
+  return item._stats?.compendiumSource ?? item.flags?.core?.sourceId ?? null;
+}
+
+/**
+ * Load the originals of several items with one request per compendium, so `bundleSize` finds them in the cache.
+ * @param {Item[]} items
+ */
+async function preloadSources(items) {
+  const packs = new Map();
+  for ( const item of items ) {
+    const uuid = item.getFlag?.(MODULE_ID, BUNDLE_FLAG) ? null : sourceOf(item);
+    const parsed = uuid ? foundry.utils.parseUuid(uuid) : null;
+    if ( !(parsed?.collection instanceof foundry.documents.collections.CompendiumCollection) ) continue;
+    if ( !packs.has(parsed.collection) ) packs.set(parsed.collection, new Set());
+    packs.get(parsed.collection).add(parsed.primaryId ?? parsed.id);
+  }
+  // A compendium that can't be read is handled per item in `bundleSize`
+  await Promise.allSettled(Array.from(packs, ([pack, ids]) => pack.getDocuments({ _id__in: Array.from(ids) })));
+}
+
+/**
  * How many items the listed price is for.
  * - Sidebar and compendium items: their own quantity (Arrows: 20).
  * - Items on an actor: the bundle recorded when this module made the copy, else the quantity of the sidebar or
@@ -303,7 +429,7 @@ async function bundleSize(item) {
   if ( !item.parent ) return { size: Math.max(1, getQuantity(item)), known: true };
   const recorded = Math.round(Number(item.getFlag?.(MODULE_ID, BUNDLE_FLAG)));
   if ( recorded >= 1 ) return { size: recorded, known: true };
-  const sourceId = item._stats?.compendiumSource ?? item.flags?.core?.sourceId;
+  const sourceId = sourceOf(item);
   if ( !sourceId ) return { size: 1, known: false };
   try {
     const original = await fromUuid(sourceId);
@@ -328,55 +454,57 @@ export async function getPriceBasis(item) {
  * @param {Item} item
  * @returns {Promise<Price>}  The price of a single item: the listed price divided by the bundle it is for.
  */
-export async function getUnitPrice(item) {
+async function getUnitPrice(item) {
   const { value, denomination } = getListedPrice(item);
   return { value: value / (await bundleSize(item)).size, denomination };
 }
 
 /**
- * The price of buying a quantity of an item. Containers add the price of everything inside them.
+ * What a quantity of an item is worth, not yet rounded to whole coins. Containers add the price of everything inside
+ * them, but not the coins: those aren't for sale (see `allCoinsInside`).
  * @param {Item} item
  * @param {number} quantity
  * @returns {Promise<Price>}  In the item's own denomination.
  */
 export async function getPrice(item, quantity) {
-  const { value, denomination } = await getUnitPrice(item);
-  let total = value * quantity;
-  if ( isContainer(item) ) {
-    const contents = await item.system.allContainedItems;
-    for ( const inner of contents ?? [] ) {
-      const price = await getUnitPrice(inner);
-      total += price.value * getQuantity(inner) * conversionOf(denomination) / conversionOf(price.denomination);
-    }
-  }
+  const contents = await allContents(item);
+  await preloadSources([item, ...contents]);
+  const [{ value, denomination }, ...prices] = await Promise.all([item, ...contents].map(getUnitPrice));
+  const total = prices.reduce((sum, price, i) => sum
+    + (price.value * getQuantity(contents[i]) * conversionOf(denomination) / conversionOf(price.denomination)),
+  value * quantity);
   return { value: total, denomination };
 }
 
 /**
- * What the buyer's currency is after paying, making change from bigger coins where needed (dnd5e's own logic).
- * @param {Actor} actor
+ * Round a price to whole coins (copper in dnd5e).
  * @param {Price} price
+ * @param {"up"|"down"} rounding  Up for purchases, so nothing with a price is free; down for sales, so selling a stack
+ *                                one by one doesn't bring more than selling it at once.
+ * @returns {Price}  In the same denomination.
+ */
+export function roundPrice({ value, denomination }, rounding) {
+  const worth = worths()[denomination] ?? 1;
+  return { value: money.toUnits(value, worth, rounding) / worth, denomination };
+}
+
+/**
+ * @param {Price} price  A rounded price.
+ * @returns {number}  The price in the smallest coin.
+ */
+function priceUnits({ value, denomination }) {
+  return money.toUnits(value, worths()[denomination] ?? 1, "up");
+}
+
+/**
+ * What the buyer's currency is after paying, making change from bigger coins where needed.
+ * @param {Actor} actor
+ * @param {Price} price  A rounded price.
  * @returns {Record<string, number>|null}  The buyer's new currency, or null if they can't afford it.
  */
 export function getPayment(actor, price) {
   if ( !hasCurrency(actor) ) return null;
-  return payFrom(getCurrency(actor), price);
-}
-
-/**
- * Pay a price from a set of coins, making change from bigger coins where needed.
- * @param {Record<string, number>} currency  The coins, one entry per denomination.
- * @param {Price} price
- * @returns {Record<string, number>|null}  The coins left, or null if there aren't enough.
- */
-function payFrom(currency, { value, denomination }) {
-  if ( !(value > 0) ) return { ...currency };
-  // dnd5e's helper only reads `actor.system.currency` (it doesn't look at containers unless asked to)
-  const holder = { system: { currency: { ...currency } } };
-  const updates = dnd5e.applications.CurrencyManager.getActorCurrencyUpdates(holder, value, denomination,
-    { makeChange: true });
-  if ( (updates.remainder > 0) && !updates.remainder.almostEqual(0) ) return null;
-  return Object.fromEntries(Object.keys(currency).map(k => [k, updates.system.currency[k] ?? 0]));
+  return money.pay(getCurrency(actor), priceUnits(price), price.denomination, worths());
 }
 
 /**
@@ -387,41 +515,16 @@ function payFrom(currency, { value, denomination }) {
  * @returns {Record<string, number>|null}  The new currency, or null if the actor doesn't have enough money left.
  */
 export function reverseCurrency(actor, delta) {
-  let currency = getCurrency(actor);
-  const entries = Object.entries(delta ?? {})
-    .map(([k, v]) => [k, Number(v)])
-    .filter(([k, v]) => (k in currency) && Number.isFinite(v) && (v !== 0));
-  for ( const [k, v] of entries ) if ( v < 0 ) currency[k] -= v;
-  for ( const [k, v] of entries ) {
-    if ( v <= 0 ) continue;
-    if ( currency[k] >= v ) currency[k] -= v;
-    else {
-      currency = payFrom(currency, { value: v, denomination: k });
-      if ( !currency ) return null;
-    }
-  }
-  return currency;
+  return money.reverse(getCurrency(actor), delta, worths());
 }
 
 /**
- * The coins a price is paid with, in the price's denomination or, for fractions, the next smaller one that comes out
- * even (0.5 gp → 5 sp).
- * @param {Price} price
+ * The coins a price is paid with, in the price's denomination or a smaller one that comes out even (0.5 gp → 5 sp).
+ * @param {Price} price  A rounded price.
  * @returns {Record<string, number>}
  */
-export function toCoins({ value, denomination }) {
-  if ( !(value > 0) ) return {};
-  const base = conversionOf(denomination);
-  const candidates = Object.keys(CONFIG.DND5E.currencies)
-    .map(key => ({ key, ratio: conversionOf(key) / base }))
-    .filter(({ ratio }) => (ratio >= 1) && Number.isInteger(Math.round(Math.log10(ratio) * 1e6) / 1e6))
-    .sort((a, b) => a.ratio - b.ratio);
-  for ( const { key, ratio } of candidates ) {
-    const amount = value * ratio;
-    if ( amount.almostEqual(Math.round(amount)) ) return { [key]: Math.round(amount) };
-  }
-  const last = candidates.at(-1) ?? { key: denomination, ratio: 1 };
-  return { [last.key]: Math.max(1, Math.round(value * last.ratio)) };
+export function toCoins(price) {
+  return money.toCoins(priceUnits(price), price.denomination, worths());
 }
 
 /**
@@ -429,7 +532,7 @@ export function toCoins({ value, denomination }) {
  * @returns {string}  e.g. "12.5 gp".
  */
 export function formatPrice({ value, denomination }) {
-  const number = new Intl.NumberFormat(game.i18n.lang, { maximumFractionDigits: 2 }).format(value);
+  const number = new Intl.NumberFormat(game.i18n.lang, { maximumFractionDigits: 3 }).format(value);
   return `${number} ${denominationAbbr(denomination)}`;
 }
 

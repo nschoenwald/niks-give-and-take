@@ -1,5 +1,6 @@
 /**
- * The module's socket channel, and running a request only once when the same user is connected more than once.
+ * The module's socket channel, querying other users, and running a request only once when the same user
+ * is connected more than once.
  *
  * Foundry sends a user query to every connection of the queried user. A GM signed in on two tabs (or two computers)
  * would run each transfer twice, duplicating items, money and chat messages. So before a GM-side handler acts, the
@@ -129,9 +130,37 @@ export async function runOnce(requestId, fn) {
     const winner = first ?? all.map(([id]) => id).sort()[0];
     if ( winner !== SESSION_ID ) return waitForResult(requestId);
   }
-  const result = await fn();
-  broadcast("done", { requestId, result });
+  let result = { status: "error", reason: "Failed" };
+  try {
+    result = await fn();
+  } finally {
+    // Also after an error, so the other sessions don't wait for nothing
+    broadcast("done", { requestId, result });
+  }
   return result;
+}
+
+/**
+ * Query a user, but don't wait longer than needed: core only answers a query early when the *asking* user disconnects,
+ * so without this a player would wait forever for a GM who closed the tab.
+ * @param {User} user
+ * @param {string} name
+ * @param {object} data
+ * @param {number} timeout  In milliseconds.
+ * @returns {Promise<*>}  The answer. Rejects when the user disconnects or doesn't answer in time.
+ */
+export async function queryUser(user, name, data, timeout) {
+  let hook;
+  const disconnected = new Promise((resolve, reject) => {
+    hook = Hooks.on("userConnected", (other, connected) => {
+      if ( (other.id === user.id) && !connected ) reject(new Error(`${user.name} disconnected`));
+    });
+  });
+  try {
+    return await Promise.race([user.query(name, data, { timeout }), disconnected]);
+  } finally {
+    Hooks.off("userConnected", hook);
+  }
 }
 
 /**

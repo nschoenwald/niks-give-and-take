@@ -11,8 +11,8 @@
     {{#each denominations}}
     <div class="ngt-denomination{{#if disabled}} ngt-empty{{/if}}">
       {{#if icon}}<img src="{{icon}}" alt="">{{/if}}
-      <label for="ngt-amount-{{key}}">{{label}}</label>
-      <input type="number" id="ngt-amount-{{key}}" name="amount.{{key}}" min="0" max="{{max}}" step="1"
+      <label for="ngt-amount-{{../id}}-{{key}}">{{label}}</label>
+      <input type="number" id="ngt-amount-{{../id}}-{{key}}" name="amount.{{key}}" min="0" max="{{max}}" step="1"
              placeholder="0" {{disabled disabled}}>
       <span class="ngt-available" data-tooltip="{{../available}}">/ {{max}}</span>
     </div>
